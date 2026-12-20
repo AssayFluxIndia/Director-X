@@ -45,7 +45,7 @@ else()
     # the complete standalone C runtime for the selected Android ABI.
     if(CMAKE_BUILD_TYPE STREQUAL "Release")
         message(FATAL_ERROR
-            "Standalone FFmpeg C runtime is required for Release (\${ANDROID_ABI}); "
+            "Standalone FFmpeg C runtime is required for Release (${ANDROID_ABI}); "
             "install the pinned headers and six shared libraries before building.")
     endif()
     target_compile_definitions(directorx_media PRIVATE DIRECTORX_FFMPEG_AVAILABLE=0)
