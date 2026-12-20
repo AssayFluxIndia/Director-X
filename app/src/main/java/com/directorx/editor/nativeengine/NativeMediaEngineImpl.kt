@@ -58,6 +58,7 @@ class NativeMediaEngineImpl(
                             startMs = startMs,
                             endMs = endMs,
                             output = output,
+                            overwrite = request.options.overwrite,
                         )
                         val inspected = executeNativeProbe(
                             appContext,
