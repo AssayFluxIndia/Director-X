@@ -1,16 +1,8 @@
 name: Director X Native Integration and FFmpeg ABI Cache
 
 on:
-  workflow_run:
-    workflows: ["FFMPEG NATIVE BUILD 9.0.2"]
-    types: [completed]
-    branches: [Alpha, migration/complete-native-media-phases-1-3, native/complete-four-media-operations]
   workflow_dispatch:
     inputs:
-      source_run_id:
-        description: "Existing FFmpeg build run ID (leave blank to select the latest complete ABI build)"
-        required: false
-        type: string
   push:
     branches: [Alpha, native/complete-four-media-operations]
     paths:
@@ -29,7 +21,7 @@ concurrency:
 
 jobs:
   native-integration:
-    name: Compile JNI using saved FFmpeg ABI artifacts
+    name: Compile JNI using locked FFmpeg ABI artifacts
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -39,75 +31,30 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
 
-      - name: Select and verify an already completed FFmpeg ABI build
+      - name: Select the immutable ABI artifact run from the lock
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT_NAME: ${{ github.event_name }}
-          WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
-          INPUT_RUN_ID: ${{ inputs.source_run_id }}
           REPOSITORY: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
-          verify_run() {
-            local run_id="$1"
-            local jobs
-            jobs="$(gh api "repos/$REPOSITORY/actions/runs/$run_id/jobs?per_page=100")"
-            jq -e '
-              ([.jobs[] | select(.name == "Validate native build scripts and provenance gate") | .conclusion] == ["success"])
-              and ([.jobs[] | select(.name | startswith("Build "))] | length == 5 and all(.[]; .conclusion == "success"))
-              and ([.jobs[] | select(.name == "Assemble and verify five-ABI AAR") | .conclusion] == ["success"])
-            ' <<< "$jobs" >/dev/null
-          }
-
-          if [[ "$EVENT_NAME" == "workflow_run" ]]; then
-            source_run_id="$WORKFLOW_RUN_ID"
-          elif [[ -n "$INPUT_RUN_ID" ]]; then
-            source_run_id="$INPUT_RUN_ID"
-          else
-            source_run_id=""
-            while IFS= read -r candidate; do
-              [[ -n "$candidate" ]] || continue
-              if verify_run "$candidate"; then
-                source_run_id="$candidate"
-                break
-              fi
-            done < <(gh api "repos/$REPOSITORY/actions/workflows/ffmpeg-native-build-9.0.2.yml/runs?branch=Alpha&per_page=30" --jq '.workflow_runs[].id')
-          fi
-
-          if [[ -z "$source_run_id" ]] || ! verify_run "$source_run_id"; then
-            echo "::error::No completed FFmpeg run with all five successful ABI builds and a successful AAR assembly was found."
-            exit 1
-          fi
-
-          gh api "repos/$REPOSITORY/actions/runs/$source_run_id" --jq '"Using existing FFmpeg run #\(.run_number), commit \(.head_sha), conclusion \(.conclusion)."'
+          source_run_id="$(jq -r '.source.workflowRunId' third_party/ffmpeg/LOCKED_ABI_ARTIFACTS.json)"
+          test -n "$source_run_id" && test "$source_run_id" != "null"
+          artifacts="$(gh api "repos/$REPOSITORY/actions/runs/$source_run_id/artifacts?per_page=100")"
+          while IFS= read -r artifact_id; do
+            [[ -n "$artifact_id" ]] || continue
+            jq -e --argjson id "$artifact_id" '.artifacts[] | select(.id == $id and .expired == false)' <<< "$artifacts" >/dev/null
+          done < <(jq -r '.abiArtifacts[].artifactId' third_party/ffmpeg/LOCKED_ABI_ARTIFACTS.json)
+          gh api "repos/$REPOSITORY/actions/runs/$source_run_id" --jq '"Using locked ABI artifact run #\(.run_number), commit \(.head_sha), conclusion \(.conclusion)."'
           echo "run_id=$source_run_id" >> "$GITHUB_OUTPUT"
 
-      - name: Download the five existing ABI build artifacts (no FFmpeg rebuild)
+      - name: Download the locked FFmpeg C ABI artifacts (no FFmpeg rebuild)
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           pattern: ffmpeg-abi-*
           path: abi-artifacts
           merge-multiple: false
-          repository: ${{ github.repository }}
-          run-id: ${{ steps.source.outputs.run_id }}
-          github-token: ${{ github.token }}
-
-      - name: Download the already assembled FFmpeg promotion package
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: ffmpeg-kit-next-9.0.2-native-promotion
-          path: promotion-artifacts
-          repository: ${{ github.repository }}
-          run-id: ${{ steps.source.outputs.run_id }}
-          github-token: ${{ github.token }}
-
-      - name: Download the already assembled standalone FFmpeg C runtime
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: directorx-ffmpeg-native-runtime
-          path: runtime-artifacts
           repository: ${{ github.repository }}
           run-id: ${{ steps.source.outputs.run_id }}
           github-token: ${{ github.token }}
@@ -152,7 +99,7 @@ jobs:
           done
           ./gradlew --no-daemon :app:assembleDebug :app:compileQaAndroidTestKotlin --stacktrace
 
-      - name: Save all five FFmpeg ABI artifacts for 90 days
+      - name: Retain downloaded standalone FFmpeg ABI inputs for 90 days
         if: always() && steps.source.outputs.run_id != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -161,13 +108,3 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      - name: Preserve the assembled FFmpeg promotion and runtime packages
-        if: always() && steps.source.outputs.run_id != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: directorx-ffmpeg-release-runtime-cache-run-${{ steps.source.outputs.run_id }}
-          path: |
-            promotion-artifacts/
-            runtime-artifacts/
-          if-no-files-found: error
-          retention-days: 90
