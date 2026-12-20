@@ -74,6 +74,12 @@ def load_segment_alignments(readelf_output: str) -> list[int]:
     return alignments
 
 
+def validate_page_alignment(alignments: list[int]) -> list[int]:
+    if not alignments or any(value < 16384 for value in alignments):
+        raise ValueError(f"PT_LOAD segment alignment is below 16 KB: {alignments}")
+    return alignments
+
+
 def validate_elf(path: Path, abi: str) -> dict:
     data = path.read_bytes()
     elf_class, machine = validate_elf_identity(data, abi)
@@ -81,9 +87,7 @@ def validate_elf(path: Path, abi: str) -> dict:
         ["readelf", "-lW", str(path)],
         check=True, capture_output=True, text=True,
     )
-    alignments = load_segment_alignments(result.stdout)
-    if any(value < 16384 for value in alignments):
-        raise ValueError(f"{path.name}: PT_LOAD is not 16 KB aligned: {alignments}")
+    alignments = validate_page_alignment(load_segment_alignments(result.stdout))
     return {
         "sha256": sha256_bytes(data),
         "size": len(data),

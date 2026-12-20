@@ -100,8 +100,10 @@ class NativeRuntimePackagingTests(unittest.TestCase):
 
     def test_rejects_bad_alignment(self):
         with self.assertRaises(ValueError):
-            package_module.load_segment_alignments(
-                "LOAD 0x0 0x0 0x0 0x100 0x100 R E 0x1000"
+            package_module.validate_page_alignment(
+                package_module.load_segment_alignments(
+                    "LOAD 0x0 0x0 0x0 0x100 0x100 R E 0x1000"
+                )
             )
 
 
