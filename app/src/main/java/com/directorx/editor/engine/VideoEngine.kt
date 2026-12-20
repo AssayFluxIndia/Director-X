@@ -36,6 +36,9 @@ import androidx.core.content.ContextCompat
 import com.directorx.editor.engine.EffectBuilder.addColorGradingEffects
 import com.directorx.editor.engine.EffectBuilder.addOpacityAndTransformEffects
 import com.directorx.editor.engine.segmentation.SegmentationEngine
+import com.directorx.editor.nativeengine.NativeMediaBridge
+import com.directorx.editor.nativeengine.NativeMediaOperations
+import com.directorx.editor.nativeengine.NativeMediaSource
 import com.directorx.editor.model.*
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.*
@@ -1350,16 +1353,24 @@ class VideoEngine @Inject constructor(
             val (_, clip) = pair
             val tempFile = File(context.cacheDir, "cfr_${clip.id}_${System.nanoTime()}.mp4")
             tempFiles.add(tempFile)
-            val success = ffmpegEngine.normalizeVideoFrameRate(
-                inputUri = clip.sourceUri,
-                outputFile = tempFile,
-                frameRate = frameRate,
-                onProgress = { progress ->
-                    val base = index.toFloat() / visualClips.size
-                    val weight = 1f / visualClips.size
-                    onProgress(base + progress * weight)
-                },
-            )
+            val base = index.toFloat() / visualClips.size
+            val weight = 1f / visualClips.size
+            onProgress(base)
+            val success = if (NativeMediaBridge.isFfmpegLinked()) {
+                runCatching {
+                    NativeMediaOperations(context).transcodeVideo(
+                        input = NativeMediaSource.ContentUri(clip.sourceUri),
+                        output = tempFile,
+                        targetHeight = 0,
+                        targetFps = frameRate,
+                        overwrite = true,
+                    )
+                }.onSuccess {
+                    onProgress(base + weight)
+                }.isSuccess
+            } else {
+                false
+            }
             if (!success || !tempFile.isFile || tempFile.length() <= 0L) {
                 throw ExportStageException(
                     stage = "cfr-normalize",
