@@ -75,7 +75,13 @@ def decode_frame(frame: bytes) -> dict[str, Any]:
 def validate_request(message: dict[str, Any]) -> dict[str, Any]:
     """Validate a bounded request without accepting paths or executable strings."""
     request = _object(message, "request")
-    if request.get("protocol_version") != PROTOCOL_VERSION:
+    allowed_request_keys = {
+        "protocol_version", "request_id", "project_fingerprint",
+        "timeline_duration_ms", "intent", "clips",
+    }
+    if set(request) - allowed_request_keys:
+        raise ProtocolError("request contains unknown fields")
+    if type(request.get("protocol_version")) is not int or request["protocol_version"] != PROTOCOL_VERSION:
         raise ProtocolError("unsupported protocol version")
     _identifier(request.get("request_id"), "request_id")
     _identifier(request.get("project_fingerprint"), "project_fingerprint")
@@ -88,6 +94,8 @@ def validate_request(message: dict[str, Any]) -> dict[str, Any]:
     seen: set[str] = set()
     for index, item in enumerate(clips):
         clip = _object(item, f"clips[{index}]")
+        if set(clip) != {"clip_id", "media_asset_id", "timeline_start_ms", "timeline_end_ms"}:
+            raise ProtocolError("clip contains missing or unknown fields")
         clip_id = _identifier(clip.get("clip_id"), f"clips[{index}].clip_id")
         if clip_id in seen:
             raise ProtocolError("clip identifiers must be unique")
@@ -110,7 +118,9 @@ def validate_edit_proposal(
 ) -> dict[str, Any]:
     """Validate model output as a constrained edit proposal, never as commands."""
     result = _object(proposal, "proposal")
-    if result.get("protocol_version") != PROTOCOL_VERSION:
+    if set(result) != {"protocol_version", "request_id", "operations"}:
+        raise ProtocolError("proposal contains missing or unknown fields")
+    if type(result.get("protocol_version")) is not int or result["protocol_version"] != PROTOCOL_VERSION:
         raise ProtocolError("unsupported proposal protocol version")
     _identifier(result.get("request_id"), "request_id")
     operations = result.get("operations")
@@ -121,6 +131,15 @@ def validate_edit_proposal(
         kind = operation.get("kind")
         if kind not in _ALLOWED_OPERATIONS:
             raise ProtocolError("operation kind is not allowed")
+        operation_fields = {
+            "trim": {"kind", "clip_id", "start_ms", "end_ms"},
+            "split": {"kind", "clip_id", "start_ms", "end_ms"},
+            "move": {"kind", "clip_id", "timeline_start_ms", "duration_ms"},
+            "set_speed": {"kind", "clip_id", "speed"},
+            "set_volume": {"kind", "clip_id", "volume"},
+        }[kind]
+        if set(operation) != operation_fields:
+            raise ProtocolError("operation contains missing or unknown fields")
         clip_id = _identifier(operation.get("clip_id"), "clip_id")
         if clip_id not in known_clip_ids:
             raise ProtocolError("proposal references an unknown clip")
