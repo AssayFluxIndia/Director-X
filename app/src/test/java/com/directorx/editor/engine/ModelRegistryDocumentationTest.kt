@@ -174,24 +174,6 @@ class ModelRegistryDocumentationTest {
         }
     }
 
-    @Test
-    fun ffmpegNativeDocumentationMatchesLockAndLgplProfile() {
-        val lock = JSONObject(locateProjectFile("third_party/ffmpeg-kit-next/native-lock.json").readText())
-        val artifact = lock.getJSONObject("artifact")
-        val source = lock.getJSONObject("source")
-        val build = lock.getJSONObject("build")
-        val row = nativeDependencyRows().single { "ffmpeg-kit-next-9.0.2.aar" in it }
-        val formattedSize = NumberFormat.getIntegerInstance(Locale.US).format(artifact.getLong("size"))
-
-        assertTrue(row.contains("FFmpeg ${source.getString("ffmpegVersion")}"))
-        assertTrue(row.contains("$formattedSize-byte AAR"))
-        assertTrue(row.contains(artifact.getString("sha256")))
-        assertTrue(row.contains(build.getString("license")))
-        assertTrue(row.contains("x264 is not included"))
-        assertTrue(row.contains("GPL build flag is disabled"))
-        assertFalse(row.contains("4b7654925340bb4a5eb0c4e50350a6f664f4568a228d46e9e128eb032406fd00"))
-    }
-
     private fun activeModelRows(): List<String> {
         val docs = locateModelsDoc()
             ?: error("Could not locate docs/models.md from the test working directory")

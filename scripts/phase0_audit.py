@@ -61,8 +61,8 @@ def native_coverage(root):
  kt=sorted(set(re.findall(r"external\s+fun\s+(native\w+)\s*\(",b)));cc=sorted(set(re.findall(r"Java_com_directorx_editor_nativeengine_NativeMediaBridge_(native\w+)\s*\(",cpp)))
  return {"declared":ops,"dispatched":routed,"notDispatched":sorted(set(ops)-set(routed)),"kotlinJni":kt,"cppJni":cc,"missingCpp":sorted(set(kt)-set(cc)),"missingKotlin":sorted(set(cc)-set(kt))}
 def audit(root,revision):
- root=root.resolve();refs=references(root);allowed="app/src/main/java/com/directorx/editor/engine/FFmpegEngine.kt"
- outside=[x for x in refs if x["path"].startswith(("app/src/main/","app/src/qa/","app/src/release/")) and x["path"]!=allowed]
+ root=root.resolve();refs=references(root)
+ outside=[x for x in refs if x["path"].startswith(("app/src/main/","app/src/qa/","app/src/release/"))]
  wf=sorted(rel(p,root) for p in (root/".github/workflows").glob("*") if p.is_file()) if (root/".github/workflows").is_dir() else []
  counts={"productionKotlinJava":0,"unitTestKotlinJava":0,"instrumentationKotlinJava":0,"cppSources":0};src=root/"app/src"
  if src.is_dir():
@@ -74,7 +74,7 @@ def audit(root,revision):
     elif "/src/test/" in r:counts["unitTestKotlinJava"]+=1
     elif "/src/androidTest/" in r:counts["instrumentationKotlinJava"]+=1
    elif p.suffix in {".cpp",".cc",".c",".h",".hpp"}:counts["cppSources"]+=1
- return {"schemaVersion":1,"branch":"Alpha","revision":revision,"sourceCounts":counts,"androidBuild":build_config(root),"nativeCoverage":native_coverage(root),"legacyCallers":callers(root),"ffmpegKitReferences":refs,"ffmpegKit":{"referenceLines":len(refs),"allowedAdapter":allowed,"productionReferencesOutsideAdapter":outside,"guardExists":(root/"scripts/guard_ffmpegkit_migration.py").is_file()},"workflowFiles":wf,"requiredGradleTasks":[":app:verifyFfmpegKitMigrationBoundary",":app:phase0RepositoryAudit",":app:assembleQa",":app:testQaUnitTest",":app:lintQa"]}
+ return {"schemaVersion":1,"branch":"Alpha","revision":revision,"sourceCounts":counts,"androidBuild":build_config(root),"nativeCoverage":native_coverage(root),"legacyCallers":callers(root),"legacyWrapperReferences":refs,"legacyWrapper":{"referenceLines":len(refs),"productionReferences":outside,"guardExists":(root/"scripts/guard_no_legacy_ffmpeg_api.py").is_file()},"workflowFiles":wf,"requiredGradleTasks":[":app:verifyNoLegacyFfmpegApi",":app:phase0RepositoryAudit",":app:assembleQa",":app:testQaUnitTest",":app:lintQa"]}
 def render(r):
  c=r["androidBuild"];n=r["nativeCoverage"];lines=["# Phase 0 — reproducible repository baseline","",f"- Branch: {r['branch']}",f"- Revision: {r['revision']}","","## Source counts",""]
  lines += [f"- {k}: {v}" for k,v in r["sourceCounts"].items()]
@@ -82,8 +82,8 @@ def render(r):
  lines += ["","## Native operation and JNI coverage","",f"- Declared operations: {len(n['declared'])}",f"- Dispatched operations: {len(n['dispatched'])}",f"- Not dispatched: {', '.join(n['notDispatched']) or 'none'}",f"- Kotlin JNI without C++: {', '.join(n['missingCpp']) or 'none'}",f"- C++ JNI without Kotlin: {', '.join(n['missingKotlin']) or 'none'}","","## Production legacy call sites",""]
  for k,items in r["legacyCallers"].items():
   lines.append(f"### {k} ({len(items)})");lines += [f"- {x['path']}:{x['line']} — {x['text']}" for x in items]
- lines += ["","## FFmpegKit reference inventory","",f"- Matching lines: {r['ffmpegKit']['referenceLines']}",f"- Approved adapter: {r['ffmpegKit']['allowedAdapter']}",f"- Production references outside adapter: {len(r['ffmpegKit']['productionReferencesOutsideAdapter'])}"]
- lines += [f"- {x['path']}:{x['line']} [{x['category']}] {x['text']}" for x in r["ffmpegKitReferences"]]
+ lines += ["","## Legacy wrapper reference inventory","",f"- Matching lines: {r['ffmpegKit']['referenceLines']}",f"- Approved adapter: {r['ffmpegKit']['allowedAdapter']}",f"- Production references outside adapter: {len(r['ffmpegKit']['productionReferencesOutsideAdapter'])}"]
+ lines += [f"- {x['path']}:{x['line']} [{x['category']}] {x['text']}" for x in r["legacyWrapperReferences"]]
  lines += ["","## CI and required verification","",f"- Workflow files present: {len(r['workflowFiles'])}"]+[f"- {x}" for x in r["requiredGradleTasks"]]
  lines += ["","This inventory does not prove Gradle, native ABI loading or device operations passed.",""];return "\n".join(lines)
 def main():
@@ -93,6 +93,6 @@ def main():
  r=audit(a.root,rev);a.output_dir.mkdir(parents=True,exist_ok=True)
  (a.output_dir/"phase0-baseline.json").write_text(json.dumps(r,indent=2)+"\n",encoding="utf-8");md=render(r);(a.output_dir/"phase0-baseline.md").write_text(md+"\n",encoding="utf-8");print(md)
  n=r["nativeCoverage"]
- if a.check and (not r["ffmpegKit"]["guardExists"] or not r["androidBuild"]["allExpectedAbisConfigured"] or n["missingCpp"] or n["missingKotlin"]):return 1
+ if a.check and (not r["legacyWrapper"]["guardExists"] or not r["androidBuild"]["allExpectedAbisConfigured"] or n["missingCpp"] or n["missingKotlin"]):return 1
  return 0
 if __name__=="__main__":raise SystemExit(main())

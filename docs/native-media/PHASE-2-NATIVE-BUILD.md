@@ -1,7 +1,7 @@
 # Director X Native Media Engine — Phase 2 Native Runtime Build
 
 **Status:** Phase 2 build infrastructure implemented; full ABI build verification pending  
-**Pinned build source:** FFmpegKitNext source harness at the commit in `third_party/ffmpeg-kit-next/native-lock.json`  
+**Pinned build source:** upstream FFmpeg source at the commit in `third_party/ffmpeg/native-lock.json`  
 **Packaged runtime:** FFmpeg C shared libraries only; FFmpegKit JNI wrapper excluded  
 **Android NDK:** `27.3.13750724`  
 **Minimum application Android API:** 31 (Android 12); no maximum Android API is declared  
@@ -9,14 +9,14 @@
 
 ## 1. Scope
 
-Phase 2 provides a deterministic CI pipeline that produces an installable native FFmpeg runtime payload for the Phase 3 C++ engine. The source build currently uses the pinned FFmpegKitNext build scripts and pinned FFmpeg source/configuration recorded in the native lock. The AAR is treated only as a temporary build-output transport: the runtime packager extracts FFmpeg's C shared libraries and excludes `libffmpegkit.so` and all Java wrapper classes.
+Phase 2 provides a deterministic CI pipeline that produces an installable native FFmpeg runtime payload for the Phase 3 C++ engine. The source build currently uses the standalone FFmpeg C build configuration and pinned FFmpeg source/configuration recorded in the native lock. The application consumes only the locked FFmpeg C shared libraries. No AAR, Java wrapper, or wrapper JNI library is part of the runtime.
 
-This phase does not yet remove the existing FFmpegKit application dependency. Existing Kotlin call sites still use it until Phase 3/4 have working C++ operations and parity tests. Do not remove the old integration before those gates pass.
+The application integration is native-only; the remaining deferred operations are documented in the Phase 3 operations ledger.
 
 ## 2. Build graph
 
 1. Verify the checked-in native lock, security patch, advisory inventory and existing source provenance.
-2. Check out the exact FFmpegKitNext build-recipe commit recorded in the workflow.
+2. Use the pinned upstream FFmpeg source revision recorded in the native lock.
 3. Prepare the pinned FFmpeg source and apply the reviewed Director X security hardening.
 4. Build five variants with the pinned Nix Android NDK r27d environment:
    - `arm-v7a`
@@ -29,7 +29,7 @@ This phase does not yet remove the existing FFmpegKit application dependency. Ex
 7. Merge the five build variants into four Android ABI folders, selecting the NEON build for the packaged ARMv7 directory while still requiring the baseline ARMv7 build to pass.
 8. Emit a ZIP runtime artifact, a JSON manifest and SHA-256 checksums.
 
-The packaging code never copies `libffmpegkit.so` into the runtime artifact. The six required FFmpeg libraries are `libavutil`, `libswresample`, `libswscale`, `libavcodec`, `libavformat` and `libavfilter`.
+The native runtime contains only FFmpeg C shared libraries. The six required FFmpeg libraries are `libavutil`, `libswresample`, `libswscale`, `libavcodec`, `libavformat` and `libavfilter`.
 
 ## 3. Runtime artifact layout
 
@@ -106,7 +106,7 @@ python3 scripts/verify_native_supply_chain.py --self-test
 
 - Room 3 + SQLite remains unchanged.
 - Media3 remains responsible for its existing final composition/export responsibilities.
-- The FFmpegKit AAR dependency and Kotlin FFmpegKit call sites remain temporarily in place. They are not considered migrated.
+- No wrapper dependency or Kotlin wrapper call sites remain.
 - No FFmpeg C API is called by the app yet. That is Phase 3.
 - The workflow's successful five-variant build and uploaded standalone runtime artifact must be confirmed before declaring the Phase 2 build validated.
 - The runtime artifact's licensing inventory and source offer must be reviewed against the exact native shared-library payload before production distribution.
