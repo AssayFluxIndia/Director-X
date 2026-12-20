@@ -136,7 +136,6 @@ Search repository again, then remove only proven wrapper-only references: FFmpeg
 **Exit:** format/lint/tests/fuzz/ABI/Android integration/cancellation and all ABI package checks pass; Rust demonstrably supervises real C++ jobs.
 
 ### Phase 5 — Python AI orchestration
-**Detailed specification:** [PHASE-5-PYTHON-AI-ORCHESTRATION.md](PHASE-5-PYTHON-AI-ORCHESTRATION.md).  
 **Status:** target only.
 **Implement**
 1. Versioned structured AI requests and edit plans; never execute generated Python, shell or FFmpeg commands.
@@ -150,7 +149,6 @@ Search repository again, then remove only proven wrapper-only references: FFmpeg
 **Exit:** protocol tested; malformed plans rejected; core editing works with AI disabled; privacy, memory and offline behavior verified.
 
 ### Phase 6 — Unified edit-plan, timeline and render orchestration
-**Detailed specification:** [PHASE-6-UNIFIED-EDIT-PLAN-TIMELINE-RENDER.md](PHASE-6-UNIFIED-EDIT-PLAN-TIMELINE-RENDER.md).  
 **Status:** target integration; reuse existing timeline/Media3/export paths where appropriate.
 **Implement**
 1. Define one versioned edit-plan/timeline representation independent of UI and backend.
