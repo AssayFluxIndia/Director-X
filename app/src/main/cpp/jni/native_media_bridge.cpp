@@ -315,6 +315,8 @@ Java_com_directorx_editor_nativeengine_NativeMediaBridge_nativeProbeFile(JNIEnv*
     const std::string result = probePath(path, job);
     return env->NewStringUTF(result.c_str());
 #else
+    (void)start_ms;
+    (void)end_ms;
     return env->NewStringUTF("{\"success\":false,\"errorCode\":-1}");
 #endif
 }
