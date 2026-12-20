@@ -16,8 +16,15 @@ internal object NativeMediaBridge {
     external fun nativeExtractSubtitleTrack(jobId: Long, inputPath: String, outputPath: String, streamIndex: Int): String
     external fun nativeConcatenate(jobId: Long, inputPaths: Array<String>, outputPath: String): String
     external fun nativeExtractAudioWav(jobId: Long, inputPath: String, outputPath: String, sampleRate: Int, channels: Int): String
+    external fun nativeExtractAudioPcm16le(jobId: Long, inputPath: String, outputPath: String, sampleRate: Int, channels: Int): String
 
     fun diagnostics(): String = nativeBuildInfo()
+
+    fun extractAudioPcm16le(jobId: Long, inputPath: String, outputPath: String, sampleRate: Int, channels: Int): String {
+        require(inputPath.isNotBlank() && outputPath.isNotBlank())
+        require(sampleRate in 8_000..192_000 && channels in 1..8)
+        return nativeExtractAudioPcm16le(jobId, inputPath, outputPath, sampleRate, channels)
+    }
 
     fun extractAudioWav(jobId: Long, inputPath: String, outputPath: String, sampleRate: Int, channels: Int): String {
         require(inputPath.isNotBlank() && outputPath.isNotBlank())
