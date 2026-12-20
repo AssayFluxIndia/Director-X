@@ -21,7 +21,16 @@ if(DIRECTORX_FFMPEG_RUNTIME_READY)
     if(NOT EXISTS "${DIRECTORX_FFMPEG_INCLUDE_DIR}/config.h")
         message(FATAL_ERROR "FFmpeg runtime libraries exist but configured headers are missing.")
     endif()
-    foreach(header IN ITEMS libavformat/avformat.h libavcodec/avcodec.h libavutil/avutil.h)
+    # Validate every public API family used by the JNI bridge. A partial header
+    # package must never pass configuration and fail later in an ABI compile.
+    foreach(header IN ITEMS
+        libavformat/avformat.h
+        libavcodec/avcodec.h
+        libavutil/avutil.h
+        libavfilter/avfilter.h
+        libswresample/swresample.h
+        libswscale/swscale.h
+    )
         if(NOT EXISTS "${DIRECTORX_FFMPEG_INCLUDE_DIR}/${header}")
             message(FATAL_ERROR "Required FFmpeg public header missing: ${header}")
         endif()
