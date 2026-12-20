@@ -51,3 +51,17 @@ Progress events currently report start and terminal completion only; in-flight n
 ## Phase 4 entry gate
 
 Feature-consumer migration is being performed alongside Phase 3 parity work for operations whose native replacements already exist. The remaining Phase 4 entry gate still requires all Phase 3 acceptance gates to pass. Media3 remains responsible for final composition/export, and Room 3 + SQLite remains unchanged.
+
+
+## Target architecture alignment (added 2026-12-20)
+
+Phase 3 is aligned with the Director X multi-language target architecture documented in [DIRECTOR-X-MULTI-LANGUAGE-ARCHITECTURE.md](../architecture/DIRECTOR-X-MULTI-LANGUAGE-ARCHITECTURE.md):
+
+- Kotlin remains the Android UI/UX and platform-permission layer. Feature code should consume typed media contracts rather than construct FFmpeg commands.
+- C++ remains the media data plane: decoding, encoding, frame/audio processing, and native buffer ownership.
+- Rust is the planned security/control plane for request validation, resource budgets, job supervision, cancellation and recovery. Rust is not yet implemented by this Phase 3 work.
+- Python is the planned AI orchestration layer. AI proposals must be serialized as bounded, versioned edit plans and validated before C++ execution. Python is not yet integrated by this Phase 3 work.
+- C++ and Rust jointly provide the reliability foundation: C++ uses RAII, bounded pools and atomic output publication; Rust will enforce quotas and supervise jobs. Process isolation is required for stronger containment of native crashes; Rust alone cannot make C++ crash-proof.
+- Room 3 + SQLite is unchanged.
+
+This architecture does not change Phase 3's acceptance criteria. Reverse, subtitle burn-in, loudness normalization and image-sequence operations still require implementation and parity validation. FFmpegKit must not be removed until all production call sites are migrated and the dependency/license audit passes.
