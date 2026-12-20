@@ -9,12 +9,14 @@
 - `FFmpegEngine.streamCopyTrim` prefers the native trim path when the standalone C runtime is linked; FFmpegKit remains a compatibility fallback while the rest of the operation set is incomplete.
 - Native job handles use shared ownership so releasing the registry handle does not invalidate an in-flight native operation.
 - JNI result payloads use valid JSON string escaping.
-- `NativeMediaEngineImpl` exposes typed jobs for PROBE and STREAM_COPY_TRIM, executes work off the main thread, and releases native handles deterministically. Trim results are re-probed to return verified stream metadata.
+- `NativeMediaEngineImpl` exposes typed jobs for PROBE, STREAM_COPY_TRIM, and EXTRACT_SUBTITLES, executes work off the main thread, and releases native handles deterministically. Trim results are re-probed to return verified stream metadata.
+- Native subtitle-track extraction remuxes a selected subtitle stream (or the best available subtitle stream) through libavformat, preserves stream codec parameters and timestamps, rejects empty output, and uses same-directory temporary output plus atomic destination publication.
+- Typed job events now report operation start and terminal completion. Fine-grained in-flight progress is not yet available from the native operations.
 - A separate Android API 35 emulator workflow, `.github/workflows/native-media-phase3-device-validation.yml`, installs the preserved x86_64 FFmpeg runtime and runs the native bridge/trim instrumentation tests. It is a focused runtime gate, not a claim that all Phase 3 operations are complete.
 
 ## Not yet complete
 
-The typed `NativeMediaEngine.submit` implementation currently supports **PROBE and STREAM_COPY_TRIM**. Other operation enum values remain explicitly unsupported. Stream-copy trim is integrated into the typed job interface, but progress events are not yet emitted.
+The typed `NativeMediaEngine.submit` implementation currently supports **PROBE, STREAM_COPY_TRIM, and EXTRACT_SUBTITLES**. Other operation enum values remain explicitly unsupported. Start/completion progress events are emitted, but fine-grained progress is not yet implemented. The subtitle extractor and latest trim fixes still require a passing Android runtime validation run.
 
 The following operations are not yet implemented in the native engine:
 
@@ -23,12 +25,12 @@ The following operations are not yet implemented in the native engine:
 - Frame-rate normalization
 - WAV extraction
 - PCM S16LE extraction and PCM-to-M4A encoding
-- Subtitle burn-in and subtitle-track extraction
+- Subtitle burn-in
 - Loudness normalization
 - Concatenation
 - Image-sequence encoding with audio
 
-Progress events are not implemented. Native SAF staging exists for trim; probing supports seekable descriptor-backed sources only. Existing editing consumers still call the FFmpegKit-backed `FFmpegEngine`, and FFmpegKit remains packaged.
+Progress events are not implemented. Native SAF staging exists for trim and subtitle extraction; probing supports seekable descriptor-backed sources only. Existing editing consumers still call the FFmpegKit-backed `FFmpegEngine`, and FFmpegKit remains packaged.
 
 ## Phase 3 acceptance gates
 
