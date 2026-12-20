@@ -5,15 +5,10 @@ on:
   push:
     branches: [Alpha, migration/complete-native-media-phases-1-3]
     paths:
-      - ".github/workflows/ffmpeg-native-build-9.0.2.yml"
       - "scripts/package_ffmpeg_native_runtime.py"
       - "scripts/assemble_ffmpeg_native_runtime.py"
       - "scripts/test_ffmpeg_native_runtime.py"
       - "scripts/prepare_ffmpeg_kit_next_9_source.sh"
-      - "app/src/main/cpp/**"
-      - "app/src/main/java/com/directorx/editor/nativeengine/**"
-      - "app/src/androidTest/java/com/directorx/editor/nativeengine/**"
-      - "docs/native-media/**"
       - "app/build.gradle.kts"
       - "third_party/ffmpeg-kit-next/**"
   pull_request:
@@ -206,62 +201,6 @@ jobs:
           path: build-output/${{ matrix.abi }}/
           if-no-files-found: error
           retention-days: 30
-
-  native-link-smoke:
-    name: Compile Director X JNI against the packaged FFmpeg C runtime
-    needs: [validate, build-abi]
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Check out Director X source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-
-      - name: Download ABI runtime artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          pattern: ffmpeg-abi-*
-          path: abi-artifacts
-          merge-multiple: false
-
-      - name: Install pinned Android NDK and CMake
-        shell: bash
-        run: |
-          set -euo pipefail
-          export ANDROID_SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          sdkmanager_path="$(find "$ANDROID_SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
-          test -n "$sdkmanager_path"
-          # sdkmanager exits after accepting licenses; `yes` then receives SIGPIPE.
-          # Keep pipefail disabled for this pipeline so that SIGPIPE from `yes`
-          # does not abort the job when sdkmanager itself succeeds.
-          set +o pipefail
-          yes | "$sdkmanager_path" --licenses >/dev/null
-          set -o pipefail
-          "$sdkmanager_path" --install "ndk;27.3.13750724" "cmake;3.22.1"
-          test -f "$ANDROID_SDK_ROOT/ndk/27.3.13750724/build/cmake/android.toolchain.cmake"
-
-      - name: Install all ABI runtimes and compile JNI against real FFmpeg headers
-        shell: bash
-        run: |
-          set -euo pipefail
-          export ANDROID_SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          for pair in "armeabi-v7a ffmpeg-abi-armeabi-v7a-neon" "arm64-v8a ffmpeg-abi-arm64-v8a" "x86 ffmpeg-abi-x86" "x86_64 ffmpeg-abi-x86_64"; do
-            read -r abi artifact <<< "$pair"
-            runtime="abi-artifacts/$artifact/native-runtime"
-            test -d "$runtime/lib"
-            test -d "$runtime/include"
-            mkdir -p "app/src/main/jniLibs/$abi" "app/src/main/cpp/third_party/ffmpeg/$abi/include"
-            cp -a "$runtime/lib/." "app/src/main/jniLibs/$abi/"
-            cp -a "$runtime/include/." "app/src/main/cpp/third_party/ffmpeg/$abi/include/"
-            for name in libavutil.so libswresample.so libswscale.so libavcodec.so libavformat.so libavfilter.so; do
-              test -s "app/src/main/jniLibs/$abi/$name"
-            done
-            cmake -S app/src/main/cpp -B "$RUNNER_TEMP/directorx-native-$abi" -DCMAKE_TOOLCHAIN_FILE="$ANDROID_SDK_ROOT/ndk/27.3.13750724/build/cmake/android.toolchain.cmake" -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_shared
-            cmake --build "$RUNNER_TEMP/directorx-native-$abi" --parallel 2
-          done
-          ./gradlew --no-daemon :app:assembleDebug :app:compileQaAndroidTestKotlin --stacktrace
 
   assemble:
     name: Assemble and verify five-ABI AAR

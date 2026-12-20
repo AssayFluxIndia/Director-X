@@ -743,7 +743,9 @@ int encodePcm16leToM4a(const std::string& input_path, const std::string& output_
         if (encoder == nullptr) { status = AVERROR(ENOMEM); goto cleanup_pcm_m4a; }
         encoder->sample_rate = sample_rate > 0 ? sample_rate : decoder->sample_rate;
         if (encoder->sample_rate < 8000 || encoder->sample_rate > 192000) { status = AVERROR(EINVAL); goto cleanup_pcm_m4a; }
-        encoder->sample_fmt = codec->sample_fmts != nullptr ? codec->sample_fmts[0] : AV_SAMPLE_FMT_FLTP;
+        // FFmpeg 8+ keeps encoder format capabilities out of AVCodec's public struct.
+        // The native AAC encoder used by this runtime accepts planar float PCM.
+        encoder->sample_fmt = AV_SAMPLE_FMT_FLTP;
         encoder->bit_rate = bitrate > 0 ? bitrate : 128000;
         encoder->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
         encoder->time_base = AVRational{1, encoder->sample_rate};
