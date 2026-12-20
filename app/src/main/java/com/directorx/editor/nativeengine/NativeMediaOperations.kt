@@ -304,7 +304,7 @@ class NativeMediaOperations(context: Context) {
             val finished = CompletableDeferred<Unit>()
             val dispatched = AtomicBoolean(false)
             val response = try {
-                runNativeAudioWav(id, sourceFile.absolutePath, temp.absolutePath, sampleRateHz, channelCount, finished, dispatched)
+                runNativeAudioWav(id, sourceFile.absolutePath, temp.absolutePath, sampleRateHz, channelCount, rawPcm = false, finished, dispatched)
             } catch (cancelled: CancellationException) {
                 if (dispatched.get()) withContext(NonCancellable) { finished.await() }
                 throw cancelled
@@ -328,12 +328,65 @@ class NativeMediaOperations(context: Context) {
         }
     }
 
+    suspend fun extractAudioPcm16le(
+        input: NativeMediaSource,
+        output: File,
+        sampleRateHz: Int = 16_000,
+        channelCount: Int = 1,
+        overwrite: Boolean = false,
+    ): File = withContext(Dispatchers.IO) {
+        require(sampleRateHz in 8_000..192_000 && channelCount in 1..8) { "Invalid PCM output format" }
+        val parent = output.absoluteFile.parentFile ?: throw IOException("Output must have a parent directory")
+        if (!parent.exists() && !parent.mkdirs()) throw IOException("Unable to create output directory")
+        if (!parent.isDirectory) throw IOException("Output parent is not a directory")
+        if (output.exists() && !overwrite) throw IOException("Output already exists and overwrite is disabled")
+        val sourceFile = when (input) {
+            is NativeMediaSource.FilePath -> File(input.absolutePath).also {
+                require(it.isAbsolute && it.isFile && it.canRead()) { "Input file is unavailable" }
+            }
+            is NativeMediaSource.ContentUri -> stageContentUri(input.uri)
+        }
+        if (runCatching { sourceFile.canonicalFile == output.canonicalFile }.getOrDefault(true)) {
+            if (input is NativeMediaSource.ContentUri) sourceFile.delete()
+            throw IllegalArgumentException("Input and output must be different files")
+        }
+        val id = NativeMediaBridge.nativeCreateJob()
+        val temp = File(parent, ".${output.nameWithoutExtension}.pcm-$id.s16le")
+        try {
+            val finished = CompletableDeferred<Unit>()
+            val dispatched = AtomicBoolean(false)
+            val response = try {
+                runNativeAudioWav(id, sourceFile.absolutePath, temp.absolutePath, sampleRateHz, channelCount, rawPcm = true, finished, dispatched)
+            } catch (cancelled: CancellationException) {
+                if (dispatched.get()) withContext(NonCancellable) { finished.await() }
+                throw cancelled
+            }
+            val result = JSONObject(response)
+            if (!result.optBoolean("success", false)) {
+                val code = result.optInt("errorCode", -1)
+                throw NativeMediaException(NativeMediaFailure("AUDIO_EXTRACTION_FAILED", "Native PCM16LE extraction failed (FFmpeg error $code).", true))
+            }
+            if (!temp.isFile || temp.length() <= 0L) throw IOException("Native PCM extraction produced an empty file")
+            if (overwrite) Os.rename(temp.absolutePath, output.absolutePath)
+            else {
+                Os.link(temp.absolutePath, output.absolutePath)
+                temp.delete()
+            }
+            output
+        } finally {
+            temp.delete()
+            if (input is NativeMediaSource.ContentUri) sourceFile.delete()
+            runCatching { NativeMediaBridge.nativeReleaseJob(id) }
+        }
+    }
+
     private suspend fun runNativeAudioWav(
         jobId: Long,
         inputPath: String,
         outputPath: String,
         sampleRateHz: Int,
         channelCount: Int,
+        rawPcm: Boolean,
         nativeFinished: CompletableDeferred<Unit>,
         workerDispatched: AtomicBoolean,
     ): String = suspendCancellableCoroutine { continuation ->
@@ -346,7 +399,7 @@ class NativeMediaOperations(context: Context) {
             Dispatchers.IO.dispatch(continuation.context) {
                 try {
                     if (!continuation.isActive) return@dispatch
-                    val response = NativeMediaBridge.extractAudioWav(jobId, inputPath, outputPath, sampleRateHz, channelCount)
+                    val response = if (rawPcm) NativeMediaBridge.extractAudioPcm16le(jobId, inputPath, outputPath, sampleRateHz, channelCount) else NativeMediaBridge.extractAudioWav(jobId, inputPath, outputPath, sampleRateHz, channelCount)
                     if (continuation.isActive) continuation.resume(response)
                 } catch (error: Throwable) {
                     if (continuation.isActive) continuation.resumeWithException(error)
