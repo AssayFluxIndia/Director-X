@@ -21,7 +21,7 @@ permissions:
 
 concurrency:
   group: directorx-native-media-phase3-device-validation
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
   ANDROID_HOME: /usr/local/lib/android/sdk
