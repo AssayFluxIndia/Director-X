@@ -710,6 +710,7 @@ int transcodeVideo(const std::string& input_path, const std::string& output_path
     int video_index = -1;
     std::vector<int> stream_map;
     int status = 0;
+    uint64_t encoded_frames = 0;
     input = avformat_alloc_context();
     if (input == nullptr) return AVERROR(ENOMEM);
     input->interrupt_callback.callback = interruptJob;
@@ -806,7 +807,6 @@ int transcodeVideo(const std::string& input_path, const std::string& output_path
     if (status < 0) goto cleanup_transcode;
     {
         int64_t last_pts = AV_NOPTS_VALUE;
-        uint64_t encoded_frames = 0;
         auto drain_encoder = [&]() -> int {
             while (true) {
                 int ret = avcodec_receive_packet(encoder, encoded);
