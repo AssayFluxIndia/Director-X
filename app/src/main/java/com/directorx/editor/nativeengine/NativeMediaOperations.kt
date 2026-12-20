@@ -304,7 +304,7 @@ class NativeMediaOperations(context: Context) {
             val finished = CompletableDeferred<Unit>()
             val dispatched = AtomicBoolean(false)
             val response = try {
-                runNativeAudioWav(id, sourceFile.absolutePath, temp.absolutePath, sampleRateHz, channelCount, rawPcm = false, finished, dispatched)
+                runNativeAudioWav(id, sourceFile.absolutePath, temp.absolutePath, sampleRateHz, channelCount, rawPcm = false, nativeFinished = finished, workerDispatched = dispatched)
             } catch (cancelled: CancellationException) {
                 if (dispatched.get()) withContext(NonCancellable) { finished.await() }
                 throw cancelled
@@ -356,7 +356,7 @@ class NativeMediaOperations(context: Context) {
             val finished = CompletableDeferred<Unit>()
             val dispatched = AtomicBoolean(false)
             val response = try {
-                runNativeAudioWav(id, sourceFile.absolutePath, temp.absolutePath, sampleRateHz, channelCount, rawPcm = true, finished, dispatched)
+                runNativeAudioWav(id, sourceFile.absolutePath, temp.absolutePath, sampleRateHz, channelCount, rawPcm = true, nativeFinished = finished, workerDispatched = dispatched)
             } catch (cancelled: CancellationException) {
                 if (dispatched.get()) withContext(NonCancellable) { finished.await() }
                 throw cancelled
