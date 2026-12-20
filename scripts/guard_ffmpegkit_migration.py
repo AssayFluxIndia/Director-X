@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 0 guard: prevent FFmpegKit usage from spreading during native migration.
-
-The single legacy adapter and its pinned build/provenance plumbing are temporarily
-allowlisted. This guard is intentionally narrow: it does not claim FFmpegKit has
-been retired. Remove the allowlist only after Phase 3 parity and packaging gates pass.
-"""
+"""Phase 0 guard: prevent FFmpegKit usage from spreading during native migration."""
 from __future__ import annotations
 
 import re
@@ -15,9 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE_ROOTS = (ROOT / "app" / "src" / "main", ROOT / "app" / "src" / "qa")
 ALLOWED_LEGACY_ADAPTER = Path("app/src/main/java/com/directorx/editor/engine/FFmpegEngine.kt")
 PATTERNS = (
-    re.compile(r"com\\.arthenica\\.ffmpegkit"),
-    re.compile(r"\\bFFmpegKit(?:Config)?\\b"),
-    re.compile(r"\\bReturnCode\\b"),
+    re.compile(r"com\.arthenica\.ffmpegkit"),
+    re.compile(r"\bFFmpegKit(?:Config)?\b"),
+    re.compile(r"\bReturnCode\b"),
 )
 
 
@@ -47,7 +42,7 @@ def main() -> int:
     violations = scan()
     if violations:
         print("FFmpegKit usage escaped the single approved migration adapter:")
-        print("\\n".join(violations))
+        print("\n".join(violations))
         return 1
     print(f"FFmpegKit migration guard passed; legacy adapter remains allowlisted: {ALLOWED_LEGACY_ADAPTER}")
     return 0
