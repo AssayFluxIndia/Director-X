@@ -9,11 +9,12 @@
 - `FFmpegEngine.streamCopyTrim` prefers the native trim path when the standalone C runtime is linked; FFmpegKit remains a compatibility fallback while the rest of the operation set is incomplete.
 - Native job handles use shared ownership so releasing the registry handle does not invalidate an in-flight native operation.
 - JNI result payloads use valid JSON string escaping.
-- `NativeMediaEngineImpl` exposes the typed application contract for PROBE, executes work off the main thread, and releases native handles deterministically.
+- `NativeMediaEngineImpl` exposes typed jobs for PROBE and STREAM_COPY_TRIM, executes work off the main thread, and releases native handles deterministically. Trim results are re-probed to return verified stream metadata.
+- A separate Android API 35 emulator workflow, `.github/workflows/native-media-phase3-device-validation.yml`, installs the preserved x86_64 FFmpeg runtime and runs the native bridge/trim instrumentation tests. It is a focused runtime gate, not a claim that all Phase 3 operations are complete.
 
 ## Not yet complete
 
-The typed `NativeMediaEngine.submit` implementation currently supports **PROBE only** and rejects other operation enum values. Stream-copy trim exists as a separate `NativeMediaOperations` API and is not yet integrated into the typed job/event interface.
+The typed `NativeMediaEngine.submit` implementation currently supports **PROBE and STREAM_COPY_TRIM**. Other operation enum values remain explicitly unsupported. Stream-copy trim is integrated into the typed job interface, but progress events are not yet emitted.
 
 The following operations are not yet implemented in the native engine:
 
