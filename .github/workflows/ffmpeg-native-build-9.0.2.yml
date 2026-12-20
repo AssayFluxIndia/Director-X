@@ -2,6 +2,17 @@ name: FFMPEG NATIVE BUILD 9.0.2
 
 on:
   workflow_dispatch:
+  push:
+    branches: [Alpha]
+    paths:
+      - ".github/workflows/ffmpeg-native-build-9.0.2.yml"
+      - "scripts/package_ffmpeg_native_runtime.py"
+      - "scripts/assemble_ffmpeg_native_runtime.py"
+      - "scripts/test_ffmpeg_native_runtime.py"
+      - "scripts/prepare_ffmpeg_kit_next_9_source.sh"
+      - "app/src/main/cpp/**"
+      - "app/build.gradle.kts"
+      - "third_party/ffmpeg-kit-next/**"
   pull_request:
     branches: [Alpha]
 
@@ -24,12 +35,12 @@ jobs:
           persist-credentials: false
       - name: Run native provenance and AAR assembly tests
         run: |
-          python3 -m unittest scripts/test_merge_ffmpeg_kit_next_9_aar.py scripts/test_verify_ffmpeg_promotion_provenance.py
+          python3 -m unittest scripts/test_merge_ffmpeg_kit_next_9_aar.py scripts/test_verify_ffmpeg_promotion_provenance.py scripts/test_ffmpeg_native_runtime.py
           python3 scripts/verify_native_supply_chain.py --self-test
 
   build-abi:
     needs: validate
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     name: Build ${{ matrix.abi }}
     runs-on: ubuntu-24.04
     timeout-minutes: 360
@@ -179,6 +190,11 @@ jobs:
           cp "${poms[0]}" "build-output/$ABI/ffmpeg-kit-next-9.0.2.pom"
           test -s "build-output/$ABI/ffmpeg-kit-next-9.0.2.aar"
           test -s "build-output/$ABI/ffmpeg-kit-next-9.0.2.pom"
+          python3 scripts/package_ffmpeg_native_runtime.py \
+            --aar "build-output/$ABI/ffmpeg-kit-next-9.0.2.aar" \
+            --variant "$ABI" \
+            --ffmpeg-source-dir "ffmpeg-kit-next/src/ffmpeg" \
+            --output-dir "build-output/$ABI/native-runtime"
 
       - name: Upload ABI build output
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -191,7 +207,7 @@ jobs:
   assemble:
     name: Assemble and verify five-ABI AAR
     needs: [validate, build-abi]
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     runs-on: ubuntu-24.04
     steps:
       - name: Check out Director X build recipe
@@ -231,6 +247,14 @@ jobs:
           path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
           PY
 
+      - name: Assemble standalone FFmpeg C runtime for Director X
+        run: |
+          set -euo pipefail
+          python3 scripts/assemble_ffmpeg_native_runtime.py \
+            --input-root abi-artifacts \
+            --output-dir build-output
+          python3 -m unittest scripts/test_ffmpeg_native_runtime.py
+
       - name: Upload complete five-ABI promotion artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -240,5 +264,16 @@ jobs:
             build-output/ffmpeg-kit-next-9.0.2.pom
             build-output/SHA256SUMS
             build-output/native-build-metadata.json
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Upload standalone FFmpeg C runtime
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: directorx-ffmpeg-native-runtime
+          path: |
+            build-output/directorx-ffmpeg-native-runtime.zip
+            build-output/native-runtime-manifest.json
+            build-output/NATIVE-RUNTIME-SHA256SUMS
           if-no-files-found: error
           retention-days: 90

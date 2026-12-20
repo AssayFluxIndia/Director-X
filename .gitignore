@@ -126,3 +126,7 @@ __pycache__/
 work/*.log
 work/*.txt
 work/**/build.log
+
+# Generated FFmpeg runtime is downloaded from the verified CI artifact.
+# Do not commit ABI binaries or generated architecture-specific FFmpeg headers.
+/app/src/main/cpp/third_party/ffmpeg/
