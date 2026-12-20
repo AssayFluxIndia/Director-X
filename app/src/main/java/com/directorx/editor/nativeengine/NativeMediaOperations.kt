@@ -34,12 +34,14 @@ class NativeMediaOperations(context: Context) {
         startMs: Long,
         endMs: Long,
         output: File,
+        overwrite: Boolean = true,
     ): File {
         require(startMs >= 0L && endMs > startMs) { "Invalid trim range" }
         val parent = output.absoluteFile.parentFile
             ?: throw IOException("Output must have a parent directory")
         if (!parent.exists() && !parent.mkdirs()) throw IOException("Unable to create output directory")
         if (!parent.isDirectory) throw IOException("Output parent is not a directory")
+        if (output.exists() && !overwrite) throw IOException("Output already exists and overwrite is disabled")
 
         val inputFile = when (input) {
             is NativeMediaSource.FilePath -> File(input.absolutePath).also {
@@ -87,7 +89,17 @@ class NativeMediaOperations(context: Context) {
                     NativeMediaFailure("INVALID_OUTPUT", "Native trim produced no usable output.", true)
                 )
             }
-            Os.rename(temporaryOutput.absolutePath, output.absolutePath)
+            if (overwrite) {
+                Os.rename(temporaryOutput.absolutePath, output.absolutePath)
+            } else {
+                // link(2) creates the final name atomically and fails with EEXIST
+                // if another writer created it while the native operation ran.
+                Os.link(temporaryOutput.absolutePath, output.absolutePath)
+                if (!temporaryOutput.delete()) {
+                    // The destination link is already valid; failure to remove the
+                    // temporary name is cleanup-only and must not invalidate output.
+                }
+            }
             return output
         } catch (cancelled: CancellationException) {
             if (workerDispatched.get()) {
