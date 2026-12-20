@@ -691,6 +691,230 @@ cleanup_audio:
     return status;
 }
 
+
+int transcodeVideo(const std::string& input_path, const std::string& output_path,
+                   int target_height, int target_fps, const std::shared_ptr<JobState>& job) {
+    if (target_height < 0 || target_height > 2160 || (target_height > 0 && target_height < 144) ||
+        target_fps < 1 || target_fps > 120) return AVERROR(EINVAL);
+    AVFormatContext* input = nullptr;
+    AVFormatContext* output = nullptr;
+    AVCodecContext* decoder = nullptr;
+    AVCodecContext* encoder = nullptr;
+    SwsContext* scaler = nullptr;
+    AVPacket* packet = nullptr;
+    AVPacket* encoded = nullptr;
+    AVFrame* decoded = nullptr;
+    AVFrame* scaled = nullptr;
+    AVFrame* last_scaled = nullptr;
+    int video_index = -1;
+    std::vector<int> stream_map;
+    int status = 0;
+    input = avformat_alloc_context();
+    if (input == nullptr) return AVERROR(ENOMEM);
+    input->interrupt_callback.callback = interruptJob;
+    input->interrupt_callback.opaque = job.get();
+    status = avformat_open_input(&input, input_path.c_str(), nullptr, nullptr);
+    if (status < 0) goto cleanup_transcode;
+    status = avformat_find_stream_info(input, nullptr);
+    if (status < 0) goto cleanup_transcode;
+    video_index = av_find_best_stream(input, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+    if (video_index < 0) { status = video_index; goto cleanup_transcode; }
+    {
+        const AVCodec* codec = avcodec_find_decoder(input->streams[video_index]->codecpar->codec_id);
+        if (codec == nullptr) { status = AVERROR_DECODER_NOT_FOUND; goto cleanup_transcode; }
+        decoder = avcodec_alloc_context3(codec);
+        if (decoder == nullptr) { status = AVERROR(ENOMEM); goto cleanup_transcode; }
+        status = avcodec_parameters_to_context(decoder, input->streams[video_index]->codecpar);
+        if (status < 0) goto cleanup_transcode;
+        status = avcodec_open2(decoder, codec, nullptr);
+        if (status < 0) goto cleanup_transcode;
+    }
+    {
+        const AVCodec* codec = avcodec_find_encoder(AV_CODEC_ID_MPEG4);
+        if (codec == nullptr) { status = AVERROR_ENCODER_NOT_FOUND; goto cleanup_transcode; }
+        encoder = avcodec_alloc_context3(codec);
+        if (encoder == nullptr) { status = AVERROR(ENOMEM); goto cleanup_transcode; }
+        int height = target_height > 0 ? target_height : decoder->height;
+        height = std::max(144, std::min(2160, height));
+        height = (height / 2) * 2;
+        int width = (decoder->width * height / std::max(1, decoder->height) / 2) * 2;
+        encoder->width = std::max(2, width);
+        encoder->height = height;
+        encoder->pix_fmt = AV_PIX_FMT_YUV420P;
+        encoder->time_base = AVRational{1, target_fps};
+        encoder->framerate = AVRational{target_fps, 1};
+        encoder->bit_rate = 12000000;
+        encoder->gop_size = target_fps * 2;
+        encoder->max_b_frames = 0;
+        status = avcodec_open2(encoder, codec, nullptr);
+        if (status < 0) goto cleanup_transcode;
+    }
+    status = avformat_alloc_output_context2(&output, nullptr, nullptr, output_path.c_str());
+    if (status < 0 || output == nullptr) {
+        if (status >= 0) status = AVERROR(EINVAL);
+        goto cleanup_transcode;
+    }
+    output->interrupt_callback.callback = interruptJob;
+    output->interrupt_callback.opaque = job.get();
+    av_dict_copy(&output->metadata, input->metadata, 0);
+    stream_map.assign(input->nb_streams, -1);
+    for (unsigned int i = 0; i < input->nb_streams; ++i) {
+        AVStream* in_stream = input->streams[i];
+        AVStream* out_stream = avformat_new_stream(output, nullptr);
+        if (out_stream == nullptr) { status = AVERROR(ENOMEM); goto cleanup_transcode; }
+        if (static_cast<int>(i) == video_index) {
+            status = avcodec_parameters_from_context(out_stream->codecpar, encoder);
+            if (status < 0) goto cleanup_transcode;
+            out_stream->time_base = encoder->time_base;
+        } else if (in_stream->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) {
+            status = avcodec_parameters_copy(out_stream->codecpar, in_stream->codecpar);
+            if (status < 0) goto cleanup_transcode;
+            out_stream->codecpar->codec_tag = 0;
+            out_stream->time_base = in_stream->time_base;
+        } else {
+            avformat_free_context(output);
+            output = nullptr;
+            status = AVERROR(EINVAL);
+            goto cleanup_transcode;
+        }
+        stream_map[i] = out_stream->index;
+    }
+    if (!(output->oformat->flags & AVFMT_NOFILE)) {
+        status = avio_open(&output->pb, output_path.c_str(), AVIO_FLAG_WRITE);
+        if (status < 0) goto cleanup_transcode;
+    }
+    status = avformat_write_header(output, nullptr);
+    if (status < 0) goto cleanup_transcode;
+    scaler = sws_getContext(decoder->width, decoder->height, decoder->pix_fmt,
+                            encoder->width, encoder->height, encoder->pix_fmt,
+                            SWS_BICUBIC, nullptr, nullptr, nullptr);
+    if (scaler == nullptr) { status = AVERROR(ENOMEM); goto cleanup_transcode; }
+    packet = av_packet_alloc();
+    encoded = av_packet_alloc();
+    decoded = av_frame_alloc();
+    scaled = av_frame_alloc();
+    if (packet == nullptr || encoded == nullptr || decoded == nullptr || scaled == nullptr) {
+        status = AVERROR(ENOMEM);
+        goto cleanup_transcode;
+    }
+    scaled->format = encoder->pix_fmt;
+    scaled->width = encoder->width;
+    scaled->height = encoder->height;
+    status = av_frame_get_buffer(scaled, 32);
+    if (status < 0) goto cleanup_transcode;
+    {
+        int64_t last_pts = AV_NOPTS_VALUE;
+        auto drain_encoder = [&]() -> int {
+            while (true) {
+                int ret = avcodec_receive_packet(encoder, encoded);
+                if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) return 0;
+                if (ret < 0) return ret;
+                av_packet_rescale_ts(encoded, encoder->time_base, output->streams[stream_map[video_index]]->time_base);
+                encoded->stream_index = stream_map[video_index];
+                ret = av_interleaved_write_frame(output, encoded);
+                av_packet_unref(encoded);
+                if (ret < 0) return ret;
+            }
+        };
+        auto encode_scaled = [&](AVFrame* frame) -> int {
+            int ret = avcodec_send_frame(encoder, frame);
+            if (ret < 0) return ret;
+            return drain_encoder();
+        };
+        auto process_decoded = [&]() -> int {
+            while (true) {
+                int ret = avcodec_receive_frame(decoder, decoded);
+                if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) return 0;
+                if (ret < 0) return ret;
+                ret = av_frame_make_writable(scaled);
+                if (ret < 0) { av_frame_unref(decoded); return ret; }
+                sws_scale(scaler, decoded->data, decoded->linesize, 0, decoder->height,
+                          scaled->data, scaled->linesize);
+                const int64_t source_pts = decoded->best_effort_timestamp != AV_NOPTS_VALUE
+                    ? decoded->best_effort_timestamp : decoded->pts;
+                int64_t target_pts = last_pts == AV_NOPTS_VALUE ? 0 : last_pts + 1;
+                if (source_pts != AV_NOPTS_VALUE)
+                    target_pts = av_rescale_q(source_pts, input->streams[video_index]->time_base, encoder->time_base);
+                if (last_pts != AV_NOPTS_VALUE && target_pts <= last_pts) {
+                    av_frame_unref(decoded);
+                    continue;
+                }
+                if (last_pts != AV_NOPTS_VALUE && target_pts - last_pts > 1 && last_scaled != nullptr) {
+                    while (target_pts - last_pts > 1) {
+                        AVFrame* duplicate = av_frame_clone(last_scaled);
+                        if (duplicate == nullptr) { av_frame_unref(decoded); return AVERROR(ENOMEM); }
+                        duplicate->pts = last_pts + 1;
+                        ret = encode_scaled(duplicate);
+                        av_frame_free(&duplicate);
+                        if (ret < 0) { av_frame_unref(decoded); return ret; }
+                        ++last_pts;
+                    }
+                }
+                scaled->pts = target_pts;
+                ret = encode_scaled(scaled);
+                if (ret < 0) { av_frame_unref(decoded); return ret; }
+                last_pts = target_pts;
+                if (last_scaled == nullptr) last_scaled = av_frame_clone(scaled);
+                else {
+                    av_frame_unref(last_scaled);
+                    av_frame_ref(last_scaled, scaled);
+                }
+                av_frame_unref(decoded);
+                if (ret < 0) return ret;
+            }
+        };
+        while (!interruptJob(job.get())) {
+            status = av_read_frame(input, packet);
+            if (status == AVERROR_EOF) { status = 0; break; }
+            if (status < 0) break;
+            if (packet->stream_index == video_index) {
+                status = avcodec_send_packet(decoder, packet);
+                av_packet_unref(packet);
+                if (status >= 0) status = process_decoded();
+                if (status < 0) break;
+            } else if (packet->stream_index >= 0 &&
+                       static_cast<size_t>(packet->stream_index) < stream_map.size() &&
+                       stream_map[static_cast<size_t>(packet->stream_index)] >= 0) {
+                AVStream* in_stream = input->streams[packet->stream_index];
+                AVStream* out_stream = output->streams[stream_map[packet->stream_index]];
+                av_packet_rescale_ts(packet, in_stream->time_base, out_stream->time_base);
+                packet->stream_index = out_stream->index;
+                packet->pos = -1;
+                status = av_interleaved_write_frame(output, packet);
+                av_packet_unref(packet);
+                if (status < 0) break;
+            } else {
+                av_packet_unref(packet);
+            }
+        }
+        if (interruptJob(job.get())) status = AVERROR_EXIT;
+        if (status >= 0) {
+            status = avcodec_send_packet(decoder, nullptr);
+            if (status >= 0 || status == AVERROR_EOF) status = process_decoded();
+        }
+        if (status >= 0) {
+            status = avcodec_send_frame(encoder, nullptr);
+            if (status >= 0 || status == AVERROR_EOF) status = drain_encoder();
+        }
+    }
+    if (status >= 0) status = av_write_trailer(output);
+cleanup_transcode:
+    if (packet != nullptr) av_packet_free(&packet);
+    if (encoded != nullptr) av_packet_free(&encoded);
+    if (decoded != nullptr) av_frame_free(&decoded);
+    if (scaled != nullptr) av_frame_free(&scaled);
+    if (last_scaled != nullptr) av_frame_free(&last_scaled);
+    if (scaler != nullptr) sws_freeContext(scaler);
+    if (decoder != nullptr) avcodec_free_context(&decoder);
+    if (encoder != nullptr) avcodec_free_context(&encoder);
+    if (output != nullptr && output->oformat != nullptr &&
+        !(output->oformat->flags & AVFMT_NOFILE) && output->pb != nullptr) avio_closep(&output->pb);
+    if (output != nullptr) avformat_free_context(output);
+    if (input != nullptr) avformat_close_input(&input);
+    if (status < 0) std::remove(output_path.c_str());
+    return status;
+}
+
 #endif
 } // namespace
 
