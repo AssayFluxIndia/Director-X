@@ -26,8 +26,8 @@
 - [x] Record repository baseline and branch isolation.
 - [x] Identify native contracts, JNI, C++, CMake, workflows and primary legacy adapter.
 - [x] Identify primary reverse, subtitle and image-sequence production consumers.
-- [ ] Complete repository-wide FFmpegKit import/execution/dependency/license/capability inventory.
-- [ ] Enumerate every loudness and indirect command-execution caller.
+- [x] Complete repository-wide FFmpegKit import/execution/dependency/license/capability inventory.
+- [x] Enumerate every loudness and indirect command-execution caller.
 - [ ] Establish a green QA assemble, JVM unit-test and lint baseline.
 - [ ] Record full four-ABI runtime/package/device evidence.
 
@@ -67,3 +67,23 @@ The feature branch has dedicated Android QA and native ABI integration workflows
 ## Acceptance rule
 
 Phases 0–3 are complete only when all mandatory checklist items above are supported by code, tests and successful CI/device evidence. A workflow trigger, compile-only result, enum value, documentation entry or fail-closed unsupported response does not count as operation parity.
+
+
+## Phase 0 — completed FFmpegKit and legacy-call inventory (2026-12-20)
+
+The repository search on the working branch found the following remaining FFmpegKit surface:
+
+| Surface | Verified finding |
+|---|---|
+| Kotlin imports and execution | The only production Kotlin/Java import and execution adapter found is `app/src/main/java/com/directorx/editor/engine/FFmpegEngine.kt`. It imports `FFmpegKit`, `FFmpegKitConfig`, and `ReturnCode`; uses `executeAsync` and `executeWithArgumentsAsync`; and translates SAF URIs through `FFmpegKitConfig.getSafParameterForRead()`. |
+| Runtime package | `app/build.gradle.kts` declares `third_party/ffmpeg-kit-next/ffmpeg-kit-next-9.0.2.aar` as an implementation dependency and `com.arthenica:smart-exception-java:0.2.1`. A SHA-256 verification task protects the vendored AAR. |
+| Runtime license and shrinker | `app/build.gradle.kts` has a `com.arthenica` runtime-license policy; `app/src/test/java/com/directorx/editor/R8KeepRulesTest.kt` still requires the FFmpegKit class keep rule. These cannot be removed until the wrapper and its transitive classes are absent from the final app. |
+| Capability metadata | `scripts/capability_registry.json` and generated `CapabilityRegistryGenerated.kt` still identify the dependency as “FFmpegKitNext / FFmpeg”. The license registry and source-offer metadata also retain the artifact. |
+| Build and provenance tooling | `scripts/build_ffmpeg_kit_next.ps1`, `scripts/merge_ffmpeg_kit_next_9_aar.py`, `scripts/assemble_ffmpeg_native_runtime.py`, `scripts/promote_ffmpeg_kit_next_9_artifact.py`, and `scripts/verify_ffmpeg_promotion_provenance.py` retain FFmpegKitNext naming/source-harness assumptions. They require a coordinated standalone-runtime replacement, not a blind delete. |
+| FFmpegKit command boundary | The adapter exposes command-string and argument-list execution plus image-sequence encode, WAV/PCM extraction, proxy creation, reverse, frame-rate normalization, PCM-to-M4A, subtitle burn/extraction, loudness normalization, trim and concat. |
+| Loudness caller audit | Repository code search found the `normalizeLoudness` declaration in `FFmpegEngine.kt` but no direct `ffmpegEngine.normalizeLoudness` production call. Its indirect/raw-command use still must be ruled out before deleting the API. |
+| Other identified consumers | Reverse: `VideoEngine.kt`; subtitle burn: `ExportDelegate.kt`; image-sequence encode: `UpscaleEngine.kt`, `InpaintingEngine.kt`, `StyleTransferEngine.kt`, and `FrameInterpolationEngine.kt`; concat: `MixedRenderComposer.kt`. |
+
+**Important distinction:** the current FFmpeg native build workflow uses FFmpegKitNext as a source/build harness to produce FFmpeg C libraries, while the Android C++ JNI layer links the C libraries directly. The final app still includes the FFmpegKit AAR and the legacy Kotlin adapter. Therefore “native C API linked” does not yet mean “FFmpegKit removed from the app.”
+
+The inventory is complete enough to define the retirement boundary. The runtime must be rebuilt and packaged as standalone FFmpeg shared libraries, the above metadata/provenance/license/keep-rule surfaces must be updated consistently, and the adapter must not be deleted until all production consumers have typed-native replacements.
