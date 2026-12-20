@@ -127,8 +127,8 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel on
           disable-animations: true
           script: |
-            bash ./gradlew --no-daemon :app:connectedQaAndroidTest \
-              -Pandroid.testInstrumentationRunnerArguments.class=com.directorx.editor.nativeengine.NativeMediaBridgeInstrumentationTest,com.directorx.editor.nativeengine.NativeMediaOperationsInstrumentationTest
+            set -euo pipefail
+            bash ./gradlew --no-daemon :app:connectedQaAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.directorx.editor.nativeengine.NativeMediaBridgeInstrumentationTest,com.directorx.editor.nativeengine.NativeMediaOperationsInstrumentationTest
 
       - name: Upload native media instrumentation reports
         if: always()
