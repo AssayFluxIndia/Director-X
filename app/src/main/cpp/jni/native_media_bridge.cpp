@@ -88,7 +88,7 @@ int readDescriptor(void* opaque, uint8_t* buffer, int buffer_size) {
                       static_cast<off_t>(io->position));
     } while (count < 0 && errno == EINTR && !interruptJob(io->job));
     if (count == 0) return AVERROR_EOF;
-    if (count < 0) return AVERROR(errno);
+    if (count < 0) return (errno == EINTR && interruptJob(io->job)) ? AVERROR_EXIT : AVERROR(errno);
     io->position += count;
     return static_cast<int>(count);
 }

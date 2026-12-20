@@ -34,15 +34,3 @@ internal suspend fun executeNativeProbe(
         hasAudio = json.optBoolean("hasAudio", false),
     )
 }
-
-/** Convenience probe API for callers that do not need a job handle. */
-class NativeMediaProbe {
-    suspend fun probe(context: Context, source: NativeMediaSource): NativeMediaResult {
-        val id = NativeMediaBridge.nativeCreateJob()
-        return try {
-            executeNativeProbe(context.applicationContext, source, id)
-        } finally {
-            NativeMediaBridge.nativeReleaseJob(id)
-        }
-    }
-}

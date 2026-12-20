@@ -241,6 +241,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          export ANDROID_SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           runtime="abi-artifacts/ffmpeg-abi-arm64-v8a/native-runtime"
           test -d "$runtime/lib"
           test -d "$runtime/include"
