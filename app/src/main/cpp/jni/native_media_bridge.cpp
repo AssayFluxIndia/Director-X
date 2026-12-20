@@ -273,6 +273,81 @@ cleanup:
     return status;
 }
 
+
+int extractSubtitleTrack(const std::string& input_path, const std::string& output_path,
+                         int stream_index, const std::shared_ptr<JobState>& job) {
+    AVFormatContext* input = nullptr;
+    AVFormatContext* output = nullptr;
+    AVPacket* packet = nullptr;
+    int status = avformat_open_input(&input, input_path.c_str(), nullptr, nullptr);
+    if (status < 0) return status;
+    input->interrupt_callback.callback = interruptJob;
+    input->interrupt_callback.opaque = job.get();
+    status = avformat_find_stream_info(input, nullptr);
+    if (status < 0) goto cleanup_subtitle;
+    if (stream_index < 0) {
+        stream_index = av_find_best_stream(input, AVMEDIA_TYPE_SUBTITLE, -1, -1, nullptr, 0);
+    }
+    if (stream_index < 0 || static_cast<unsigned int>(stream_index) >= input->nb_streams ||
+        input->streams[stream_index]->codecpar->codec_type != AVMEDIA_TYPE_SUBTITLE) {
+        status = AVERROR_STREAM_NOT_FOUND;
+        goto cleanup_subtitle;
+    }
+    status = avformat_alloc_output_context2(&output, nullptr, nullptr, output_path.c_str());
+    if (status < 0 || output == nullptr) {
+        if (status >= 0) status = AVERROR(EINVAL);
+        goto cleanup_subtitle;
+    }
+    {
+        AVStream* out_stream = avformat_new_stream(output, nullptr);
+        if (out_stream == nullptr) { status = AVERROR(ENOMEM); goto cleanup_subtitle; }
+        status = avcodec_parameters_copy(out_stream->codecpar, input->streams[stream_index]->codecpar);
+        if (status < 0) goto cleanup_subtitle;
+        out_stream->codecpar->codec_tag = 0;
+        out_stream->time_base = input->streams[stream_index]->time_base;
+    }
+    av_dict_copy(&output->metadata, input->metadata, 0);
+    if (!(output->oformat->flags & AVFMT_NOFILE)) {
+        status = avio_open(&output->pb, output_path.c_str(), AVIO_FLAG_WRITE);
+        if (status < 0) goto cleanup_subtitle;
+    }
+    status = avformat_write_header(output, nullptr);
+    if (status < 0) goto cleanup_subtitle;
+    packet = av_packet_alloc();
+    if (packet == nullptr) { status = AVERROR(ENOMEM); goto cleanup_subtitle; }
+    {
+        uint64_t written = 0;
+        while (!interruptJob(job.get())) {
+            status = av_read_frame(input, packet);
+            if (status == AVERROR_EOF) { status = 0; break; }
+            if (status < 0) break;
+            if (packet->stream_index != stream_index) {
+                av_packet_unref(packet);
+                continue;
+            }
+            av_packet_rescale_ts(packet, input->streams[stream_index]->time_base,
+                                 output->streams[0]->time_base);
+            packet->stream_index = 0;
+            packet->pos = -1;
+            status = av_interleaved_write_frame(output, packet);
+            av_packet_unref(packet);
+            if (status < 0) break;
+            ++written;
+        }
+        if (interruptJob(job.get())) status = AVERROR_EXIT;
+        if (status >= 0 && written == 0) status = AVERROR_INVALIDDATA;
+    }
+    if (status >= 0) status = av_write_trailer(output);
+cleanup_subtitle:
+    if (packet != nullptr) av_packet_free(&packet);
+    if (output != nullptr && output->oformat != nullptr &&
+        !(output->oformat->flags & AVFMT_NOFILE) && output->pb != nullptr) avio_closep(&output->pb);
+    if (output != nullptr) avformat_free_context(output);
+    if (input != nullptr) avformat_close_input(&input);
+    if (status < 0) std::remove(output_path.c_str());
+    return status;
+}
+
 #endif
 } // namespace
 
@@ -373,3 +448,32 @@ Java_com_directorx_editor_nativeengine_NativeMediaBridge_nativeStreamCopyTrim(
     return env->NewStringUTF("{\"success\":false,\"errorCode\":-1}");
 #endif
 }
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_directorx_editor_nativeengine_NativeMediaBridge_nativeExtractSubtitleTrack(
+    JNIEnv* env, jobject, jlong job_id, jstring java_input, jstring java_output, jint stream_index) {
+    if (java_input == nullptr || java_output == nullptr) {
+        throwIllegalArgument(env, "Input and output paths must not be null");
+        return nullptr;
+    }
+    auto job = findJob(env, job_id);
+    if (!job) return nullptr;
+    const char* input_chars = env->GetStringUTFChars(java_input, nullptr);
+    if (input_chars == nullptr) return nullptr;
+    const std::string input_path(input_chars);
+    env->ReleaseStringUTFChars(java_input, input_chars);
+    const char* output_chars = env->GetStringUTFChars(java_output, nullptr);
+    if (output_chars == nullptr) return nullptr;
+    const std::string output_path(output_chars);
+    env->ReleaseStringUTFChars(java_output, output_chars);
+
+#if DIRECTORX_FFMPEG_AVAILABLE
+    const int status = extractSubtitleTrack(input_path, output_path, stream_index, job);
+    const std::string result = status < 0 ? failureResult(status) : "{\\"success\\":true}";
+    return env->NewStringUTF(result.c_str());
+#else
+    (void)stream_index;
+    return env->NewStringUTF("{\\"success\\":false,\\"errorCode\\":-1}");
+#endif
+}
+
