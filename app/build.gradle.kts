@@ -429,7 +429,6 @@ val runtimeLicensePolicies = listOf(
     RuntimeLicensePolicy(listOf("org.jetbrains.kotlin"), apacheLicense.forProject("https://kotlinlang.org/")),
     RuntimeLicensePolicy(listOf("org.jetbrains"), apacheLicense.forProject("https://github.com/JetBrains")),
     RuntimeLicensePolicy(listOf("com.airbnb.android"), apacheLicense.forProject("https://github.com/airbnb/lottie-android")),
-    RuntimeLicensePolicy(listOf("com.arthenica"), apacheLicense.forProject("https://github.com/arthenica/ffmpeg-kit")),
     RuntimeLicensePolicy(listOf("com.google.dagger"), apacheLicense.forProject("https://dagger.dev/")),
     RuntimeLicensePolicy(listOf("com.google.mediapipe"), apacheLicense.forProject("https://mediapipe.dev/")),
     RuntimeLicensePolicy(listOf("com.google.firebase"), apacheLicense.forProject("https://firebase.google.com/")),
