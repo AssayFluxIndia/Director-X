@@ -125,7 +125,7 @@ val bundleTaskRequested = gradle.startParameter.taskNames.any { taskName ->
 android {
     namespace = "com.directorx.editor"
     compileSdk = 37
-    // Pin the same NDK used by the FFmpegKitNext native build. AGP needs its
+    // Pin the NDK used by the standalone FFmpeg C runtime. AGP needs its
     // LLVM tools to extract SYMBOL_TABLE payloads from packaged JNI libraries.
     ndkVersion = "27.3.13750724"
 
@@ -1032,7 +1032,7 @@ dependencies {
 
 val verifyFfmpegKitMigrationBoundary by tasks.registering(Exec::class) {
     group = "verification"
-    description = "Rejects new production FFmpegKit references outside the approved migration adapter."
+    description = "Rejects every production-source reference to the removed FFmpegKit API."
     inputs.file(rootProject.file("scripts/guard_ffmpegkit_migration.py"))
     inputs.dir(rootProject.file("app/src/main"))
     inputs.dir(rootProject.file("app/src/qa"))
