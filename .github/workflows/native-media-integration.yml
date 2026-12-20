@@ -4,7 +4,7 @@ on:
   workflow_run:
     workflows: ["FFMPEG NATIVE BUILD 9.0.2"]
     types: [completed]
-    branches: [Alpha, migration/complete-native-media-phases-1-3]
+    branches: [Alpha, migration/complete-native-media-phases-1-3, native/complete-four-media-operations]
   workflow_dispatch:
     inputs:
       source_run_id:
