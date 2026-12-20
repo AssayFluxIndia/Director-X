@@ -152,6 +152,39 @@ class NativeMediaOperationsInstrumentationTest {
         }
     }
 
+    @Test fun typedNativeEngineEncodesPcm16leToReadableM4a() = runBlocking {
+        val source = File(context.cacheDir, "pcm-m4a-input-${System.nanoTime()}.s16le")
+        val output = File(context.cacheDir, "pcm-m4a-output-${System.nanoTime()}.m4a")
+        // 0.75 seconds of mono 48 kHz signed 16-bit silence.
+        source.outputStream().use { stream -> stream.write(ByteArray(48_000 * 2 * 3 / 4)) }
+        val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val job = NativeMediaEngineImpl(context, engineScope).submit(
+                NativeMediaRequest(
+                    operation = NativeMediaOperation.ENCODE_PCM_M4A,
+                    sources = listOf(NativeMediaSource.FilePath(source.absolutePath)),
+                    destination = NativeMediaDestination.FilePath(output.absolutePath),
+                    options = NativeMediaOptions(sampleRateHz = 48_000, channelCount = 1),
+                )
+            )
+            val result = job.await()
+            assertTrue("AAC/M4A output missing", output.isFile && output.length() > 0L)
+            assertEquals(NativeMediaDestination.FilePath(output.absolutePath), result.output)
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(output.absolutePath)
+                val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                assertTrue("M4A duration should be readable", duration > 0L)
+            } finally {
+                retriever.release()
+            }
+        } finally {
+            engineScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+            source.delete()
+            output.delete()
+        }
+    }
+
     @Test fun typedNativeEngineRejectsUnimplementedOperationExplicitly() = runBlocking {
         val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
