@@ -134,7 +134,14 @@ class NativeMediaOperations(context: Context) {
         val id = NativeMediaBridge.nativeCreateJob()
         val temp = File(parent, ".${output.nameWithoutExtension}.subtitle-$id.${output.extension.ifBlank { "mks" }}")
         try {
-            val response = NativeMediaBridge.extractSubtitleTrack(id, sourceFile.absolutePath, temp.absolutePath, streamIndex)
+            val nativeFinished = CompletableDeferred<Unit>()
+            val workerDispatched = AtomicBoolean(false)
+            val response = try {
+                runNativeSubtitleExtraction(id, sourceFile.absolutePath, temp.absolutePath, streamIndex, nativeFinished, workerDispatched)
+            } catch (cancelled: CancellationException) {
+                if (workerDispatched.get()) withContext(NonCancellable) { nativeFinished.await() }
+                throw cancelled
+            }
             if (!JSONObject(response).optBoolean("success", false)) {
                 val code = JSONObject(response).optInt("errorCode", -1)
                 throw NativeMediaException(NativeMediaFailure("SUBTITLE_EXTRACTION_FAILED", "Native subtitle extraction failed (FFmpeg error $code).", true))
@@ -150,6 +157,39 @@ class NativeMediaOperations(context: Context) {
             temp.delete()
             if (input is NativeMediaSource.ContentUri) sourceFile.delete()
             runCatching { NativeMediaBridge.nativeReleaseJob(id) }
+        }
+    }
+
+    private suspend fun runNativeSubtitleExtraction(
+        jobId: Long,
+        inputPath: String,
+        outputPath: String,
+        streamIndex: Int,
+        nativeFinished: CompletableDeferred<Unit>,
+        workerDispatched: AtomicBoolean,
+    ): String = suspendCancellableCoroutine { continuation ->
+        val cancellationSent = AtomicBoolean(false)
+        continuation.invokeOnCancellation {
+            if (cancellationSent.compareAndSet(false, true)) {
+                runCatching { NativeMediaBridge.nativeCancelJob(jobId) }
+            }
+        }
+        try {
+            workerDispatched.set(true)
+            Dispatchers.IO.dispatch(continuation.context) {
+                try {
+                    if (!continuation.isActive) return@dispatch
+                    val response = NativeMediaBridge.extractSubtitleTrack(jobId, inputPath, outputPath, streamIndex)
+                    if (continuation.isActive) continuation.resume(response)
+                } catch (error: Throwable) {
+                    if (continuation.isActive) continuation.resumeWithException(error)
+                } finally {
+                    nativeFinished.complete(Unit)
+                }
+            }
+        } catch (error: Throwable) {
+            nativeFinished.complete(Unit)
+            throw error
         }
     }
 
