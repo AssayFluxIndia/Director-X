@@ -46,7 +46,7 @@ This is a repository/code audit, not complete device-lab certification. New call
 
 | Phase | Scope | Current state |
 |---|---|---|
-| 0 | Baseline, inventory and safety rails | Partially established; close the inventory and baseline evidence |
+| 0 | Baseline, inventory and safety rails | Inventory and guard tooling implemented on Alpha; Android QA acceptance pending |
 | 1 | Native architecture and typed Kotlin/JNI/C++ boundary | Foundation implemented; hardening remains |
 | 2 | Pinned FFmpeg native runtime and supply chain | Build pipeline implemented; full ABI/runtime evidence pending |
 | 3 | Native operation parity and FFmpegKit retirement | Incomplete; critical path |

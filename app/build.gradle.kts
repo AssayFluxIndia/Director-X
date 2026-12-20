@@ -1084,6 +1084,7 @@ val phase0RepositoryAudit by tasks.registering(Exec::class) {
     inputs.file(rootProject.file("app/build.gradle.kts"))
     inputs.file(rootProject.file("app/src/main/cpp/CMakeLists.txt"))
     outputs.dir(reportDirectory)
+    outputs.upToDateWhen { false }
     commandLine(
         "python3",
         rootProject.file("scripts/phase0_audit.py").absolutePath,

@@ -1,9 +1,9 @@
 # Phase 0–3 execution ledger
 
 **Target:** `Alpha`  
-**Working branch:** `native/complete-four-media-operations`  
-**Baseline:** `69772a058b9233c904e91f6dbdd90debc068ad90`  
-**Status:** In progress. This ledger records verified implementation and acceptance evidence; it is not a completion declaration.
+**Working branch:** `Alpha`  
+**Baseline:** `cada9c8fe674a5f1746766f273fe5f647fe52d55`  
+**Status:** Phase 0 inventory tooling committed on Alpha; Android baseline acceptance remains pending. This ledger records verified implementation and evidence.
 
 ## Phase 0 — Alpha baseline and safety rails
 
