@@ -165,8 +165,20 @@ class DirectorXNativeProvenanceTest(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "digest is missing"):
                 provenance.verify_directorx_run(self.lock, self.run_id, self.aar, self.pom)
 
-    def test_production_signing_remains_after_evidence_gate(self):
-        workflow = (provenance.ROOT / ".github/workflows/google-play-aab-production.yml").read_text(encoding="utf-8")
+    def test_production_signing_requires_native_evidence_when_workflow_exists(self):
+        workflow_path = provenance.ROOT / ".github/workflows/google-play-aab-production.yml"
+        if not workflow_path.is_file():
+            # No production signing workflow is present in this checkout.
+            # Keep native-runtime validation independent from a deleted release
+            # workflow, while ensuring no alternative workflow signs an AAB.
+            workflows = list((provenance.ROOT / ".github/workflows").glob("*.yml"))
+            signing_workflows = [
+                path for path in workflows
+                if "Build signed release AAB" in path.read_text(encoding="utf-8")
+            ]
+            self.assertEqual([], signing_workflows)
+            return
+        workflow = workflow_path.read_text(encoding="utf-8")
         verify = workflow.index("Verify Director X FFmpeg promotion evidence")
         signing = workflow.index("Build signed release AAB and verify signing identity")
         self.assertLess(verify, signing)

@@ -3,7 +3,7 @@ name: FFMPEG NATIVE BUILD 9.0.2
 on:
   workflow_dispatch:
   push:
-    branches: [Alpha]
+    branches: [Alpha, migration/complete-native-media-phases-1-3]
     paths:
       - ".github/workflows/ffmpeg-native-build-9.0.2.yml"
       - "scripts/package_ffmpeg_native_runtime.py"
