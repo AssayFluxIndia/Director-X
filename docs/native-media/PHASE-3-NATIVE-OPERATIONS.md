@@ -11,23 +11,24 @@
 - JNI result payloads use valid JSON string escaping.
 - `NativeMediaEngineImpl` exposes typed jobs for PROBE, STREAM_COPY_TRIM, and EXTRACT_SUBTITLES, executes work off the main thread, and releases native handles deterministically. Trim results are re-probed to return verified stream metadata.
 - Native subtitle-track extraction remuxes a selected subtitle stream (or the best available subtitle stream) through libavformat, preserves stream codec parameters and timestamps, rejects empty output, and uses same-directory temporary output plus atomic destination publication.
+- Native concatenation remuxes two or more compatible inputs without decoding, validates stream counts and codec parameters (including profile, extradata and channel layout), offsets packet timestamps, supports cancellation, and publishes output atomically.
+- Native audio extraction decodes and resamples the first audio stream to PCM S16LE, with either a WAV container or raw `.s16le` output, explicit sample-rate/channel validation, cancellation, and atomic output publication.
 - Typed job events now report operation start and terminal completion. Fine-grained in-flight progress is not yet available from the native operations.
 - A separate Android API 35 emulator workflow, `.github/workflows/native-media-phase3-device-validation.yml`, installs the preserved x86_64 FFmpeg runtime and runs the native bridge/trim instrumentation tests. It is a focused runtime gate, not a claim that all Phase 3 operations are complete.
 
 ## Not yet complete
 
-The typed `NativeMediaEngine.submit` implementation currently supports **PROBE, STREAM_COPY_TRIM, and EXTRACT_SUBTITLES**. Other operation enum values remain explicitly unsupported. Start/completion progress events are emitted, but fine-grained progress is not yet implemented. The subtitle extractor and latest trim fixes still require a passing Android runtime validation run.
+The typed `NativeMediaEngine.submit` implementation currently supports **PROBE, STREAM_COPY_TRIM, EXTRACT_SUBTITLES, CONCATENATE, EXTRACT_AUDIO_WAV, and EXTRACT_AUDIO_PCM_S16LE**. The audio extraction and concatenation implementations have not yet passed Android runtime validation. Other operation enum values remain explicitly unsupported. Start/completion progress events are emitted, but fine-grained progress is not yet implemented. The subtitle extractor and latest trim fixes still require a passing Android runtime validation run.
 
 The following operations are not yet implemented in the native engine:
 
 - Editing proxy creation
 - Reverse video/audio
 - Frame-rate normalization
-- WAV extraction
-- PCM S16LE extraction and PCM-to-M4A encoding
+- PCM16LE-to-M4A encoding
 - Subtitle burn-in
 - Loudness normalization
-- Concatenation
+- Concatenation (implemented; runtime/parity validation pending)
 - Image-sequence encoding with audio
 
 Progress events are not implemented. Native SAF staging exists for trim and subtitle extraction; probing supports seekable descriptor-backed sources only. Existing editing consumers still call the FFmpegKit-backed `FFmpegEngine`, and FFmpegKit remains packaged.
