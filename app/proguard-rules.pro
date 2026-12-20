@@ -18,7 +18,6 @@
 -keep,allowoptimization class androidx.camera.video.VideoCapture
 -keep,allowoptimization class org.contentauth.c2pa.Builder
 -keep,allowoptimization class org.proofmode.simplec2pa.Manifest
--keep,allowoptimization class com.arthenica.ffmpegkit.FFmpegKit
 -keep,allowoptimization class com.rikorose.deepfilternet.NativeDeepFilterNet
 -keep,allowoptimization class com.kaleyra.noise_filter.DeepFilterNet
 -keep,allowoptimization class io.github.thibaultbee.streampack.streamers.SingleStreamer
@@ -53,3 +52,6 @@
 
 # Debug/QA/streaming App Check provider is loaded reflectively in non-release variants.
 -keep class com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory { public static ** getInstance(); }
+
+# Director X native media JNI entry points are invoked from Kotlin external methods.
+-keep class com.directorx.editor.nativeengine.NativeMediaBridge { *; }

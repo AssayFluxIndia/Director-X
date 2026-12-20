@@ -148,6 +148,16 @@ android {
         buildConfigField("String", "FIREBASE_API_KEY", JsonOutput.toJson(firebaseApiKey))
         buildConfigField("String", "FIREBASE_PROJECT_ID", JsonOutput.toJson(firebaseProjectId))
         buildConfigField("String", "FIREBASE_FUNCTIONS_REGION", JsonOutput.toJson(firebaseFunctionsRegion))
+
+        // Native Director X media engine: retain the existing four-ABI delivery matrix.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+        }
+        externalNativeBuild {
+            cmake {
+                cppFlags += listOf("-std=c++20", "-fvisibility=hidden")
+            }
+        }
     }
 
     signingConfigs {
@@ -282,6 +292,14 @@ android {
         abortOnError = true
         htmlReport = true
         sarifReport = true
+    }
+
+    // Phase 1 native skeleton. FFmpeg libraries are intentionally not linked yet.
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 }
 

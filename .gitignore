@@ -104,6 +104,8 @@ research/
 !README.md
 !CHANGELOG.md
 !docs/models.md
+!docs/native-media/
+!docs/native-media/**
 !docs/privacy-policy.md
 !docs/play-data-safety.md
 !docs/ENGINEERING_STATUS.md
