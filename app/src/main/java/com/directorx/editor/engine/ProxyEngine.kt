@@ -2,6 +2,8 @@ package com.directorx.editor.engine
 
 import android.content.Context
 import android.media.MediaMetadataRetriever
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -261,6 +263,25 @@ class ProxyEngine @Inject constructor(
             0
         } finally {
             retrieverLease.close()
+        }
+    }
+
+    /** Reads the actual video codec MIME from the source tracks before native fallback. */
+    private fun readVideoMimeType(uri: Uri): String? {
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(context, uri, emptyMap())
+            (0 until extractor.trackCount)
+                .asSequence()
+                .mapNotNull { index ->
+                    extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)
+                }
+                .firstOrNull { it.startsWith("video/") }
+        } catch (error: Exception) {
+            AppLog.w("ProxyEngine", "Couldn't read source codec for native proxy fallback: ${error.javaClass.simpleName}")
+            null
+        } finally {
+            extractor.release()
         }
     }
 
