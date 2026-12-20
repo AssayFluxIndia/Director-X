@@ -5,6 +5,11 @@ import androidx.room3.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import com.directorx.editor.engine.db.ProjectDatabase
 import com.directorx.editor.engine.db.ProjectDao
+import com.directorx.editor.nativeengine.NativeMediaEngine
+import com.directorx.editor.nativeengine.NativeMediaEngineImpl
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -31,6 +36,19 @@ object AppModule {
 
     @Provides
     fun provideProjectDao(db: ProjectDatabase): ProjectDao = db.projectDao()
+
+    /** Application-owned scope for native jobs; individual jobs remain cancellable. */
+    @Provides
+    @Singleton
+    fun provideNativeMediaScope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Exposes the typed native media API to feature engines through Hilt. */
+    @Provides
+    @Singleton
+    fun provideNativeMediaEngine(
+        @ApplicationContext context: Context,
+        scope: CoroutineScope,
+    ): NativeMediaEngine = NativeMediaEngineImpl(context, scope)
 
     @Provides
     @Singleton
