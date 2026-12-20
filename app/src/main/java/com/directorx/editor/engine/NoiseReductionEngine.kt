@@ -39,9 +39,9 @@ import kotlin.coroutines.resume
  * Director X pins `io.github.kaleyravideo:android-deepfilternet:0.0.8`, whose
  * bundled-model AAR ships an ~8 MB `deep_filter_mobile_model`, `libdf.so`
  * for Android ABIs, and the `NativeDeepFilterNet` JNI surface. `processAudio`
- * decodes source audio once to 48 kHz mono signed 16-bit PCM via [FFmpegEngine],
+ * decodes source audio once to 48 kHz mono signed 16-bit PCM via the native C++ media bridge,
  * processes fixed-size DeepFilterNet frames, then re-encodes the cleaned PCM to
- * M4A. If FFmpeg or the native DeepFilterNet runtime is unavailable, the method
+ * M4A. If the native media runtime or DeepFilterNet runtime is unavailable, the method
  * keeps the old pass-through behavior rather than failing the edit.
  *
  * ## Model registry
@@ -140,7 +140,7 @@ class NoiseReductionEngine @Inject constructor(
      */
     suspend fun analyzeNoise(uri: Uri): NoiseProfile? = withContext(Dispatchers.IO) {
         if (!NativeMediaBridge.isFfmpegLinked()) {
-            AppLog.d(TAG, "analyzeNoise: FFmpeg unavailable, cannot measure")
+            AppLog.d(TAG, "analyzeNoise: native media runtime unavailable, cannot measure")
             return@withContext null
         }
         val workDir = File(context.cacheDir, NOISE_REDUCED_DIR_NAME).also { it.mkdirs() }

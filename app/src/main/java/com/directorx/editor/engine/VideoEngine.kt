@@ -1633,7 +1633,7 @@ class VideoEngine @Inject constructor(
                 result
             }
             if (!concatOk) {
-                throw IllegalStateException("Mixed FFmpeg concat failed")
+                throw IllegalStateException("Mixed native concat failed")
             }
             ensureVerifiedExportOutput(
                 outputFile = outputFile,
