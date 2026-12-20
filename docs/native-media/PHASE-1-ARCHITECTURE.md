@@ -165,6 +165,6 @@ Before importing FFmpeg:
 1. Select and pin the FFmpeg source revision and all external library revisions.
 2. Decide shared-library dependency layout and Android linker search paths.
 3. Add deterministic per-ABI build and symbol/provenance verification.
-4. Validate 16 KB page-size compatibility and minimum API 26.
+4. Validate 16 KB page-size compatibility and minimum application API 31 (Android 12).
 5. Reconcile the new native licensing inventory with the app's generated open-source notices.
 6. Produce one ABI build and verify it on a real Android device before expanding to all ABIs.

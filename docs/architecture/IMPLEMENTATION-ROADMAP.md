@@ -19,7 +19,7 @@ This is an implementation plan based on the repository tree, existing phase docu
 | Media3 | Retain its current responsibilities | Continue existing preview/composition/export paths where appropriate; native processing is not a blanket Media3 replacement. |
 | Native runtime | Pinned FFmpeg C shared libraries | Build/package required libraries per Android ABI; final app must not depend on FFmpegKit JNI wrapper. |
 | Language ownership | Kotlin UI/platform, C++ media data plane, Rust control plane, Python AI orchestration | Explicit versioned boundaries; target architecture is not a claim of current integration. |
-| Production branch | Alpha | Experimental work stays isolated until acceptance and merge gates pass. |
+| Android compatibility | Minimum Android 12 (API 31); no maximum Android version | Set app minSdk to 31; do not declare maxSdkVersion. Keep compileSdk/targetSdk on the latest stable platform API and test forward compatibility. |\n| Production branch | Alpha | Experimental work stays isolated until acceptance and merge gates pass. |
 
 ## 2. Repository audit snapshot
 
@@ -165,7 +165,7 @@ Search repository again, then remove only proven wrapper-only references: FFmpeg
 ### Phase 7 — Reliability, performance and device qualification
 **Status:** existing policy/tests are a base; qualification incomplete.
 **Implement**
-1. Define API/device/ABI matrix: arm64 primary, ARMv7 where supported, x86_64 emulator, minimum API and current Android.
+1. Define API/device/ABI matrix: Android 12/API 31 minimum, latest stable Android API 37, arm64 primary, ARMv7 where supported, and x86_64 emulator. Do not cap maxSdk; include newer platform compatibility testing as releases appear.
 2. Measure peak memory for reverse, subtitles, image sequences, upscale, inpainting, style transfer, interpolation and multi-stage export.
 3. Test bounded queues, backpressure, thermal scheduling and concurrent cancellation.
 4. Test low storage, revoked permissions, provider disconnect, process death, backgrounding, rotation and interrupted export.
@@ -231,4 +231,4 @@ Search repository again, then remove only proven wrapper-only references: FFmpeg
 ## 8. Definition of done
 A phase is complete only when all phase work is merged to the intended branch, required automated checks are green, relevant device/instrumentation checks pass, no blocker is hidden by skipped jobs, compatibility/migration is tested, documentation matches implementation, and evidence is linked.
 
-**Overall audit conclusion:** Director X has a real Kotlin/JNI/C++ native-media foundation and a substantial FFmpeg C-runtime build pipeline. It is not yet a completed FFmpegKit replacement. Phase 3 is the critical unfinished migration; Phase 4 is early isolated groundwork; Phases 5–8 are target work, not implemented claims.
+**Platform support policy:** Minimum Android 12 (API 31); no maximum Android version is declared. At this audit date, Android 17/API 37 is the latest stable platform; Android 18 is in beta and is not the production target. Keep compileSdk/targetSdk at 37 until the next platform becomes stable, then assess and upgrade deliberately.\n\n**Overall audit conclusion:** Director X has a real Kotlin/JNI/C++ native-media foundation and a substantial FFmpeg C-runtime build pipeline. It is not yet a completed FFmpegKit replacement. Phase 3 is the critical unfinished migration; Phase 4 is early isolated groundwork; Phases 5–8 are target work, not implemented claims.

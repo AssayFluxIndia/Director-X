@@ -69,7 +69,7 @@ def verify_export_service_has_no_background_audio(root: Path = ROOT) -> None:
 def verify_android_17_target(root: Path = ROOT) -> None:
     build_path = root / APP_GRADLE.relative_to(ROOT)
     build = read_text(build_path)
-    for assignment in ("compileSdk = 37", "targetSdk = 37"):
+    for assignment in ("compileSdk = 37", "minSdk = 31", "targetSdk = 37"):
         if not re.search(rf"(?m)^\s*{re.escape(assignment)}\s*$", build):
             raise AudioPolicyError(f"{rel(build_path)} must pin {assignment}")
 
@@ -162,7 +162,7 @@ def write_valid_fixture(root: Path, export_service: str = "class ExportService {
     write_fixture(
         root,
         "app/build.gradle.kts",
-        "android {\n    compileSdk = 37\n    defaultConfig {\n        targetSdk = 37\n    }\n}\n",
+        "android {\n    compileSdk = 37\n    defaultConfig {\n        minSdk = 31\n        targetSdk = 37\n    }\n}\n",
     )
     write_fixture(root, "app/src/main/java/com/directorx/editor/engine/ExportService.kt", export_service)
     write_fixture(

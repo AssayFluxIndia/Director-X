@@ -73,7 +73,7 @@ class StylusMidiEngine @Inject constructor(
         // `MidiManager.devices` is deprecated on API 33+ in favour of
         // getDevicesForTransport, but the replacement returns `Set<MidiDevice>`
         // whose members are already opened — a different lifecycle. The legacy
-        // array API still works on every supported SDK (minSdk 26) and matches
+        // array API still works on every supported SDK (minSdk 31) and matches
         // our "scan then open" model; we keep it until we have a reason to
         // handle the two return shapes separately.
         @Suppress("DEPRECATION")

@@ -130,7 +130,7 @@ android {
 
     defaultConfig {
         applicationId = "com.directorx.editor"
-        minSdk = 26
+        minSdk = 31
         targetSdk = 37
         versionCode = 1
         versionName = "v0.1.0"

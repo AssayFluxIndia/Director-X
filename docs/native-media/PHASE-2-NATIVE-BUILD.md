@@ -4,7 +4,7 @@
 **Pinned build source:** FFmpegKitNext source harness at the commit in `third_party/ffmpeg-kit-next/native-lock.json`  
 **Packaged runtime:** FFmpeg C shared libraries only; FFmpegKit JNI wrapper excluded  
 **Android NDK:** `27.3.13750724`  
-**Minimum Android API:** 26  
+**Minimum application Android API:** 31 (Android 12); no maximum Android API is declared  
 **Packaged ABIs:** `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`
 
 ## 1. Scope
@@ -110,7 +110,7 @@ python3 scripts/verify_native_supply_chain.py --self-test
 - No FFmpeg C API is called by the app yet. That is Phase 3.
 - The workflow's successful five-variant build and uploaded standalone runtime artifact must be confirmed before declaring the Phase 2 build validated.
 - The runtime artifact's licensing inventory and source offer must be reviewed against the exact native shared-library payload before production distribution.
-- Device smoke tests must confirm that the libraries load on API 26+ devices and that the 16 KB page-size compatibility test passes.
+- Device smoke tests must confirm that the libraries load on API 31+ devices and that the 16 KB page-size compatibility test passes.
 
 ## 7. Phase 2 acceptance checklist
 
