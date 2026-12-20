@@ -5,6 +5,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
@@ -69,8 +71,11 @@ private class NativeProbeJob(
         try {
             return work.await()
         } catch (cancelled: CancellationException) {
-            requestNativeCancellation()
-            work.cancelAndJoin()
+            withContext(NonCancellable) {
+                requestNativeCancellation()
+                work.cancelAndJoin()
+                releaseNativeHandle()
+            }
             throw cancelled
         } finally {
             if (work.isCompleted) releaseNativeHandle()
@@ -78,11 +83,13 @@ private class NativeProbeJob(
     }
 
     override suspend fun cancel() {
-        if (!work.isCompleted) {
-            requestNativeCancellation()
-            work.cancelAndJoin()
+        withContext(NonCancellable) {
+            if (!work.isCompleted) {
+                requestNativeCancellation()
+                work.cancelAndJoin()
+            }
+            releaseNativeHandle()
         }
-        releaseNativeHandle()
     }
 
     private fun requestNativeCancellation() {
