@@ -127,14 +127,22 @@ jobs:
             test -s "$library"
             readelf -d "$library" | grep -F 'libavformat.so'
             readelf -d "$library" | grep -F 'libavcodec.so'
-            readelf -l "$library" | awk '
-              /LOAD/ {
-                align = $NF
-                if (align !~ /^0x/ || strtonum(align) < 16384) bad = 1
-                found = 1
-              }
-              END { exit (!found || bad) }
-            '
+            python3 - "$library" <<'PY'
+          import re
+          import subprocess
+          import sys
+          output = subprocess.check_output(["readelf", "-l", sys.argv[1]], text=True)
+          alignments = [
+              int(match.group(1), 16)
+              for line in output.splitlines()
+              if "LOAD" in line
+              for match in [re.search(r"(0x[0-9a-fA-F]+)\\s*$", line)]
+              if match
+          ]
+          if not alignments or min(alignments) < 16384:
+              raise SystemExit(f"16 KB LOAD alignment check failed: {alignments}")
+          print(f"LOAD segment alignments: {alignments}")
+          PY
             mkdir -p "jni-validation-output/$abi"
             cp "$library" "jni-validation-output/$abi/"
             echo "JNI C++ compile, FFmpeg link and 16 KB LOAD alignment passed: $abi"
