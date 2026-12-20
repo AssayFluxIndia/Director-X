@@ -118,16 +118,42 @@ jobs:
           test -r /dev/kvm
           test -w /dev/kvm
 
+      - name: Create and boot Android API 35 emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager_path="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          avdmanager_path="$(find "$ANDROID_HOME/cmdline-tools" -type f -name avdmanager | sort -V | tail -n 1)"
+          "$sdkmanager_path" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+          echo no | "$avdmanager_path" create avd --force -n directorx-api35 -k "system-images;android-35;google_apis;x86_64" -d pixel_2
+          nohup "$ANDROID_HOME/emulator/emulator" -avd directorx-api35 -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel on > "$RUNNER_TEMP/directorx-emulator.log" 2>&1 &
+          adb start-server
+          adb wait-for-device
+          boot_deadline=$((SECONDS + 360))
+          until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; do
+            if [ "$SECONDS" -ge "$boot_deadline" ]; then
+              cat "$RUNNER_TEMP/directorx-emulator.log"
+              exit 1
+            fi
+            sleep 5
+          done
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+
       - name: Run native media instrumentation tests on API 35
-        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel on
-          disable-animations: true
-          script: |
-            bash ./gradlew --no-daemon :app:connectedQaAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.directorx.editor.nativeengine.NativeMediaBridgeInstrumentationTest,com.directorx.editor.nativeengine.NativeMediaOperationsInstrumentationTest
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash ./gradlew --no-daemon :app:connectedQaAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.directorx.editor.nativeengine.NativeMediaBridgeInstrumentationTest,com.directorx.editor.nativeengine.NativeMediaOperationsInstrumentationTest
+
+      - name: Capture emulator diagnostics
+        if: always()
+        shell: bash
+        run: |
+          adb logcat -d > "$RUNNER_TEMP/directorx-emulator-logcat.txt" || true
+          cat "$RUNNER_TEMP/directorx-emulator.log" 2>/dev/null || true
 
       - name: Upload native media instrumentation reports
         if: always()
