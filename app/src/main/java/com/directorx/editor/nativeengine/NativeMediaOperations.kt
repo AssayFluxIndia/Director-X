@@ -8,6 +8,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONObject
 import java.io.File
@@ -100,16 +102,24 @@ class NativeMediaOperations(context: Context) {
         }
     }
 
-    private fun stageContentUri(uri: Uri): File {
+    private suspend fun stageContentUri(uri: Uri): File = withContext(Dispatchers.IO) {
         val staged = File.createTempFile("directorx-native-input-", ".media", appContext.cacheDir)
         try {
             val source = appContext.contentResolver.openInputStream(uri)
                 ?: throw IOException("Unable to open selected media document")
             source.use { input ->
-                staged.outputStream().buffered().use { output -> input.copyTo(output) }
+                staged.outputStream().buffered().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        if (count > 0) output.write(buffer, 0, count)
+                    }
+                }
             }
             if (staged.length() <= 0L) throw IOException("Selected media document is empty")
-            return staged
+            staged
         } catch (error: Throwable) {
             staged.delete()
             throw error

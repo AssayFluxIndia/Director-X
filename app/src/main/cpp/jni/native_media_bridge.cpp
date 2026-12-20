@@ -254,7 +254,7 @@ int streamCopyTrim(const std::string& input_path, const std::string& output_path
     if (status >= 0) status = av_write_trailer(output);
 cleanup:
     if (packet != nullptr) av_packet_free(&packet);
-    if (output != nullptr && !(output->oformat->flags & AVFMT_NOFILE) && output->pb != nullptr)
+    if (output != nullptr && output->oformat != nullptr && !(output->oformat->flags & AVFMT_NOFILE) && output->pb != nullptr)
         avio_closep(&output->pb);
     if (output != nullptr) avformat_free_context(output);
     if (input != nullptr) avformat_close_input(&input);
