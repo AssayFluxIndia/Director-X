@@ -324,14 +324,19 @@ class MetadataSidecarEngine @Inject constructor(
     ): Boolean {
         if (track.trackIndex < 0 || !NativeMediaBridge.isFfmpegLinked()) return false
         val completed = withTimeoutOrNull(NativeProcessingPolicy.TIMEOUT_METADATA_SIDECAR_MS) {
-            runCatching {
+            try {
                 NativeMediaOperations(context).extractSubtitleTrack(
                     input = NativeMediaSource.ContentUri(uri),
                     output = outputFile,
                     streamIndex = track.trackIndex,
                     overwrite = true,
                 )
-            }.isSuccess
+                true
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
         } ?: false
         if (!completed || outputFile.length() <= 0L) return false
         val bytes = readBoundedBytes(outputFile, MAX_SIDECAR_BYTES) ?: return false

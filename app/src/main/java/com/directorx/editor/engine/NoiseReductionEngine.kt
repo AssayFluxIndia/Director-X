@@ -146,7 +146,7 @@ class NoiseReductionEngine @Inject constructor(
         val workDir = File(context.cacheDir, NOISE_REDUCED_DIR_NAME).also { it.mkdirs() }
         val pcm = File.createTempFile("directorx-nr-analyze-", ".pcm", workDir)
         try {
-            val extracted = runCatching {
+            val extracted = try {
                 NativeMediaOperations(context).extractAudioPcm16le(
                     input = NativeMediaSource.ContentUri(uri),
                     output = pcm,
@@ -154,7 +154,13 @@ class NoiseReductionEngine @Inject constructor(
                     channelCount = 1,
                     overwrite = true,
                 )
-            }.isSuccess
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                AppLog.w(TAG, "Native PCM extraction failed: ${error.message}")
+                false
+            }
             if (!extracted) return@withContext null
             measureNoiseProfile(pcm, TARGET_MODEL_SAMPLE_RATE_HZ)
         } catch (e: CancellationException) {
@@ -316,7 +322,7 @@ class NoiseReductionEngine @Inject constructor(
             }
 
             reportProgress(onProgress, 0.70f)
-            val encoded = runCatching {
+            val encoded = try {
                 NativeMediaOperations(context).encodePcm16leToM4a(
                     input = NativeMediaSource.FilePath(cleanedPcm.absolutePath),
                     output = partialFile,
@@ -324,7 +330,13 @@ class NoiseReductionEngine @Inject constructor(
                     channelCount = 1,
                     overwrite = true,
                 )
-            }.isSuccess
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                AppLog.w(TAG, "Native M4A encoding failed: ${error.message}")
+                false
+            }
             reportProgress(onProgress, 0.99f)
             if (!encoded) {
                 throw IllegalStateException("Could not encode cleaned PCM to M4A")
