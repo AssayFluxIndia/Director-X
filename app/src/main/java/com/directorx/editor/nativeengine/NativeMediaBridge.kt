@@ -1,5 +1,8 @@
 package com.directorx.editor.nativeengine
 
+import android.content.Context
+import android.net.Uri
+
 /** JNI boundary. Feature code depends on NativeMediaEngine contracts, never this object. */
 internal object NativeMediaBridge {
     init { System.loadLibrary("directorx_media") }
@@ -8,10 +11,19 @@ internal object NativeMediaBridge {
     external fun nativeCancelJob(jobId: Long): Boolean
     external fun nativeReleaseJob(jobId: Long): Boolean
     external fun nativeProbeFile(absolutePath: String): String
+    external fun nativeProbeFd(fileDescriptor: Int): String
+
     fun diagnostics(): String = nativeBuildInfo()
-    /** Must be called from an IO dispatcher; returns structured JSON, not FFmpeg logs. */
+
     fun probeFile(absolutePath: String): String {
         require(absolutePath.isNotBlank()) { "Media path must not be blank" }
         return nativeProbeFile(absolutePath)
+    }
+
+    /** Native duplicates the descriptor; the ParcelFileDescriptor remains Kotlin-owned. */
+    fun probeContentUri(context: Context, uri: Uri): String {
+        val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
+            ?: throw IllegalArgumentException("Unable to open media document")
+        return descriptor.use { nativeProbeFd(it.fd) }
     }
 }
