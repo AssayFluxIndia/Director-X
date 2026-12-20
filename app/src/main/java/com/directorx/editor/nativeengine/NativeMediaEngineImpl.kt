@@ -10,7 +10,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -101,18 +101,22 @@ private class NativeOperationJob(
     operation: suspend () -> NativeMediaResult,
 ) : NativeMediaJob {
     private val released = AtomicBoolean(false)
+    private val mutableEvents = MutableSharedFlow<NativeMediaEvent>(replay = 1, extraBufferCapacity = 8)
+    override val events: Flow<NativeMediaEvent> = mutableEvents
+
     private val work: Deferred<NativeMediaResult> = scope.async(
         context = Dispatchers.IO,
         start = kotlinx.coroutines.CoroutineStart.LAZY,
     ) {
         try {
-            operation()
+            mutableEvents.emit(NativeMediaEvent.Progress(0.0, null, null))
+            val result = operation()
+            mutableEvents.emit(NativeMediaEvent.Progress(1.0, result.durationMs, result.durationMs))
+            result
         } finally {
             releaseNativeHandle()
         }
     }
-
-    override val events: Flow<NativeMediaEvent> = emptyFlow()
 
     override suspend fun await(): NativeMediaResult {
         try {
