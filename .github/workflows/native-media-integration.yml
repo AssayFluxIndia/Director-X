@@ -12,7 +12,7 @@ on:
         required: false
         type: string
   push:
-    branches: [Alpha]
+    branches: [Alpha, native/complete-four-media-operations]
     paths:
       - "app/src/main/cpp/**"
       - "app/src/main/java/com/directorx/editor/nativeengine/**"
