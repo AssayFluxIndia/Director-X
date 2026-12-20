@@ -9,7 +9,7 @@
 - `FFmpegEngine.streamCopyTrim` prefers the native trim path when the standalone C runtime is linked; FFmpegKit remains a compatibility fallback while the rest of the operation set is incomplete.
 - Native job handles use shared ownership so releasing the registry handle does not invalidate an in-flight native operation.
 - JNI result payloads use valid JSON string escaping.
-- `NativeMediaEngineImpl` exposes typed jobs for PROBE, STREAM_COPY_TRIM, and EXTRACT_SUBTITLES, executes work off the main thread, and releases native handles deterministically. Trim results are re-probed to return verified stream metadata.
+- `NativeMediaEngineImpl` exposes typed jobs for PROBE, STREAM_COPY_TRIM, EXTRACT_SUBTITLES, CONCATENATE, EXTRACT_AUDIO_WAV, EXTRACT_AUDIO_PCM_S16LE, ENCODE_PCM_M4A, CREATE_EDITING_PROXY, and NORMALIZE_FRAME_RATE, executes work off the main thread, and releases native handles deterministically. Trim/transcode/encode results are re-probed where applicable to return verified stream metadata.
 - Native subtitle-track extraction remuxes a selected subtitle stream (or the best available subtitle stream) through libavformat, preserves stream codec parameters and timestamps, rejects empty output, and uses same-directory temporary output plus atomic destination publication.
 - Native concatenation remuxes two or more compatible inputs without decoding, validates stream counts and codec parameters (including profile, extradata and channel layout), offsets packet timestamps, supports cancellation, and publishes output atomically.
 - Native audio extraction decodes and resamples the first audio stream to PCM S16LE, with either a WAV container or raw `.s16le` output, explicit sample-rate/channel validation, cancellation, and atomic output publication.
@@ -19,23 +19,23 @@
 
 ## Not yet complete
 
-The typed `NativeMediaEngine.submit` implementation currently supports **PROBE, STREAM_COPY_TRIM, EXTRACT_SUBTITLES, CONCATENATE, EXTRACT_AUDIO_WAV, EXTRACT_AUDIO_PCM_S16LE, CREATE_EDITING_PROXY, and NORMALIZE_FRAME_RATE**. These newly added operations still require passing Android runtime tests and parity checks before they can be considered production-ready. Other operation enum values remain explicitly unsupported. Start/completion progress events are emitted, but fine-grained progress is not yet implemented. The focused native bridge/operation instrumentation gate passed on an Android API 35 emulator in workflow run [50576060182](https://github.com/AssayFluxIndia/Director-X/actions/runs/50576060182). This validates the focused test classes only; it does not establish full operation parity.
+The typed `NativeMediaEngine.submit` implementation currently supports **PROBE, STREAM_COPY_TRIM, EXTRACT_SUBTITLES, CONCATENATE, EXTRACT_AUDIO_WAV, EXTRACT_AUDIO_PCM_S16LE, ENCODE_PCM_M4A, CREATE_EDITING_PROXY, and NORMALIZE_FRAME_RATE**. These newly added operations still require passing Android runtime tests and parity checks before they can be considered production-ready. Other operation enum values remain explicitly unsupported. Start/completion progress events are emitted, but fine-grained progress is not yet implemented. The focused native bridge/operation instrumentation gate passed on an Android API 35 emulator in workflow run [50576060182](https://github.com/AssayFluxIndia/Director-X/actions/runs/50576060182). This validates the focused test classes only; it does not establish full operation parity.
 
 The following operations remain unsupported in the native engine and must not be routed to FFmpegKit implicitly:
 
 - Reverse video/audio
-- PCM16LE-to-M4A encoding
 - Subtitle burn-in
 - Loudness normalization
 - Image-sequence encoding with audio
 
-Progress events currently report start and terminal completion only; in-flight native progress is not yet implemented. Native SAF staging exists for trim, subtitle extraction, audio extraction, concatenation, and video transcode; probing supports seekable descriptor-backed sources only. SAF output destinations are not yet supported by the typed operation dispatcher. Existing editing consumers still call the FFmpegKit-backed `FFmpegEngine`, and FFmpegKit remains packaged.
+Progress events currently report start and terminal completion only; in-flight native progress is not yet implemented. Native SAF staging exists for trim, subtitle extraction, audio extraction, concatenation, and video transcode; probing supports seekable descriptor-backed sources only. SAF output destinations are not yet supported by the typed operation dispatcher. Remaining editing consumers still call the FFmpegKit-backed `FFmpegEngine` for reverse rendering and AI image-sequence encoding; FFmpegKit remains packaged. The migrated native paths above must pass Android parity tests before the AAR can be removed.
 
 ## Latest validation snapshot
 
 - Four-ABI JNI compile/link and 16 KB ELF LOAD alignment passed for armeabi-v7a (NEON runtime), arm64-v8a, x86, and x86_64 using the preserved FFmpeg runtime artifacts. Validation run: [50576067335](https://github.com/AssayFluxIndia/Director-X/actions/runs/50576067335).
 - Android API 35 focused native instrumentation validation passed: [50576060182](https://github.com/AssayFluxIndia/Director-X/actions/runs/50576060182). The expanded full QA unit + connected instrumentation suite has been added to the workflow and will be evaluated on the next run.
-- The operation implementations added in this phase are not production-accepted until the Android runtime tests and parity checks pass.
+- Feature consumers now route subtitle sidecar extraction, noise-reduction PCM decode/M4A encode, proxy fallback transcode, CFR normalization, and mixed-render concatenation through the native C++ operations. The proxy fallback preserves the existing AVC/HEVC source-codec allowlist; native progress currently reports stage boundaries rather than in-flight frame progress.
+- Native runtime loading is guarded so devices without the packaged C runtime report a typed unavailable result instead of crashing class initialization. The operation implementations and consumer migrations are not production-accepted until the Android runtime tests and parity checks pass.
 
 ## Phase 3 acceptance gates
 
@@ -50,4 +50,4 @@ Progress events currently report start and terminal completion only; in-flight n
 
 ## Phase 4 entry gate
 
-Phase 4 feature-consumer migration begins only after the Phase 3 acceptance gates pass. Media3 remains responsible for final composition/export, and Room 3 + SQLite remains unchanged.
+Feature-consumer migration is being performed alongside Phase 3 parity work for operations whose native replacements already exist. The remaining Phase 4 entry gate still requires all Phase 3 acceptance gates to pass. Media3 remains responsible for final composition/export, and Room 3 + SQLite remains unchanged.
