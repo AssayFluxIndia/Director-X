@@ -25,6 +25,7 @@ extern "C" {
 #include <libavutil/channel_layout.h>
 #include <libavutil/samplefmt.h>
 #include <libswresample/swresample.h>
+#include <libswscale/swscale.h>
 }
 #endif
 
@@ -734,9 +735,8 @@ int transcodeVideo(const std::string& input_path, const std::string& output_path
         if (codec == nullptr) { status = AVERROR_ENCODER_NOT_FOUND; goto cleanup_transcode; }
         encoder = avcodec_alloc_context3(codec);
         if (encoder == nullptr) { status = AVERROR(ENOMEM); goto cleanup_transcode; }
-        int height = target_height > 0 ? target_height : decoder->height;
-        height = std::max(144, std::min(2160, height));
-        height = (height / 2) * 2;
+        int height = target_height > 0 ? std::max(144, std::min(2160, target_height)) : decoder->height;
+        height = std::max(2, (height / 2) * 2);
         int width = (decoder->width * height / std::max(1, decoder->height) / 2) * 2;
         encoder->width = std::max(2, width);
         encoder->height = height;
@@ -760,6 +760,8 @@ int transcodeVideo(const std::string& input_path, const std::string& output_path
     stream_map.assign(input->nb_streams, -1);
     for (unsigned int i = 0; i < input->nb_streams; ++i) {
         AVStream* in_stream = input->streams[i];
+        if (static_cast<int>(i) != video_index &&
+            in_stream->codecpar->codec_type != AVMEDIA_TYPE_AUDIO) continue;
         AVStream* out_stream = avformat_new_stream(output, nullptr);
         if (out_stream == nullptr) { status = AVERROR(ENOMEM); goto cleanup_transcode; }
         if (static_cast<int>(i) == video_index) {
@@ -833,8 +835,12 @@ int transcodeVideo(const std::string& input_path, const std::string& output_path
                 const int64_t source_pts = decoded->best_effort_timestamp != AV_NOPTS_VALUE
                     ? decoded->best_effort_timestamp : decoded->pts;
                 int64_t target_pts = last_pts == AV_NOPTS_VALUE ? 0 : last_pts + 1;
-                if (source_pts != AV_NOPTS_VALUE)
-                    target_pts = av_rescale_q(source_pts, input->streams[video_index]->time_base, encoder->time_base);
+                if (source_pts != AV_NOPTS_VALUE) {
+                    const int64_t origin = input->streams[video_index]->start_time == AV_NOPTS_VALUE
+                        ? 0 : input->streams[video_index]->start_time;
+                    target_pts = av_rescale_q(source_pts - origin,
+                                              input->streams[video_index]->time_base, encoder->time_base);
+                }
                 if (last_pts != AV_NOPTS_VALUE && target_pts <= last_pts) {
                     av_frame_unref(decoded);
                     continue;
