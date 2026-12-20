@@ -40,6 +40,14 @@ if(DIRECTORX_FFMPEG_RUNTIME_READY)
     target_link_libraries(directorx_media PRIVATE directorx_ffmpeg_avfilter directorx_ffmpeg_avformat directorx_ffmpeg_avcodec directorx_ffmpeg_swscale directorx_ffmpeg_swresample directorx_ffmpeg_avutil)
     message(STATUS "Director X FFmpeg C runtime linked for ${ANDROID_ABI}")
 else()
+    # A diagnostic-only stub is useful for source-only debug/test configurations,
+    # but must never be shipped as a production release. Release builds require
+    # the complete standalone C runtime for the selected Android ABI.
+    if(CMAKE_BUILD_TYPE STREQUAL "Release")
+        message(FATAL_ERROR
+            "Standalone FFmpeg C runtime is required for Release (\${ANDROID_ABI}); "
+            "install the pinned headers and six shared libraries before building.")
+    endif()
     target_compile_definitions(directorx_media PRIVATE DIRECTORX_FFMPEG_AVAILABLE=0)
-    message(STATUS "Director X FFmpeg runtime absent; JNI diagnostic stub remains buildable.")
+    message(STATUS "Director X FFmpeg runtime absent; debug-only JNI diagnostic stub enabled.")
 endif()
