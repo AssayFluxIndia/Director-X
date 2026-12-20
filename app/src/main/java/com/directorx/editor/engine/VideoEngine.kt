@@ -1339,7 +1339,7 @@ class VideoEngine @Inject constructor(
             }
         }
         if (visualClips.isEmpty()) return tracks
-        if (!ffmpegEngine.isAvailable()) {
+        if (!NativeMediaBridge.isFfmpegLinked()) {
             throw ExportStageException(
                 stage = "cfr-normalize",
                 subjectId = null,
