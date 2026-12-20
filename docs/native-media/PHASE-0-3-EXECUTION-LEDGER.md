@@ -25,10 +25,13 @@ Phase 0 inventory implementation is complete. Phase 0 acceptance remains pending
 
 - [x] Existing typed request/result/job boundary and JNI job handles.
 - [x] Existing Kotlin SAF input staging for supported operations and atomic file output publication.
-- [ ] Add operation-specific request models and explicit image-sequence frame/audio descriptors.
+- [x] Add operation-specific request models and explicit image-sequence frame/audio descriptors.
 - [ ] Add JNI methods and native dispatch for the four missing operations.
-- [ ] Add continuous progress, operation time/resource budgets and terminal-state race tests.
-- [ ] Add SAF output publication and operation-specific error mapping.
+- [x] Add execution timeout policy, conservative single-heavy-job admission, job state events and terminal-state race tests.
+- [ ] Add native in-flight progress callbacks; only queued/running/terminal state plus start/completion progress are currently emitted.
+- [ ] Add SAF output publication for destination Content URIs and complete operation-specific error mapping.
+
+Phase 1 now has operation-specific request types, validated image-sequence frame/audio descriptors, a 30-minute default execution timeout (configurable from 1 second to 1 hour), a single-heavy-operation admission gate, explicit lifecycle state transitions and concurrency race tests. The JNI/native implementation remains fail-closed for operations not implemented in Phase 3. Native in-flight progress callbacks and SAF Content URI output publication remain open. Device/emulator instrumentation execution remains unverified on this branch.
 
 ## Phase 2 — standalone FFmpeg runtime
 

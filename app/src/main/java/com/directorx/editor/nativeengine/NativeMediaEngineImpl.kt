@@ -182,7 +182,7 @@ class NativeMediaEngineImpl(
                         NativeMediaOperations(appContext).extractSubtitleTrack(
                             input = source,
                             output = output,
-                            streamIndex = -1,
+                            streamIndex = request.options.subtitleStreamIndex,
                             overwrite = request.options.overwrite,
                         )
                         NativeMediaResult(
@@ -234,7 +234,7 @@ class NativeMediaEngineImpl(
                     )
                 )
             }
-            return NativeOperationJob(id, scope, request.executionTimeoutMs, heavyOperationSlots) { heavyOperationSlots.withPermit { operation() } }
+            return NativeOperationJob(id, scope, request.executionTimeoutMs) { heavyOperationSlots.withPermit { operation() } }
         } catch (error: Throwable) {
             runCatching { NativeMediaBridge.nativeReleaseJob(id) }
             throw error
@@ -256,7 +256,6 @@ private class NativeOperationJob(
     override val id: Long,
     scope: CoroutineScope,
     private val executionTimeoutMs: Long,
-    private val heavyOperationSlots: Semaphore,
     operation: suspend () -> NativeMediaResult,
 ) : NativeMediaJob {
     private val released = AtomicBoolean(false)

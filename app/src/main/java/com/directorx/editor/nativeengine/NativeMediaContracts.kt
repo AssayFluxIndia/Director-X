@@ -59,6 +59,7 @@ data class NativeMediaOptions(
     val videoCodec: NativeVideoCodec? = null,
     val audioCodec: NativeAudioCodec? = null,
     val subtitleSource: NativeMediaSource? = null,
+    val subtitleStreamIndex: Int = -1,
     val expectedDurationMs: Long? = null,
     val overwrite: Boolean = false,
     val imageSequence: NativeImageSequenceDescriptor? = null,
@@ -94,6 +95,10 @@ data class NativeMediaRequest(
         require(options.playbackSpeed == null || options.playbackSpeed.isFinite() && options.playbackSpeed > 0.0)
         require(options.sampleRateHz == null || options.sampleRateHz in 8_000..192_000)
         require(options.channelCount == null || options.channelCount in 1..8)
+        require(options.subtitleStreamIndex >= -1)
+        require((operation == NativeMediaOperation.ENCODE_IMAGE_SEQUENCE) == (options.imageSequence != null)) {
+            "Image-sequence requests require an explicit frame/audio descriptor"
+        }
     }
 }
 

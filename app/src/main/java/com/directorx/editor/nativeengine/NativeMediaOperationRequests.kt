@@ -145,7 +145,7 @@ sealed interface NativeMediaOperationRequest {
         init { require(streamIndex >= -1) }
         override fun toNativeMediaRequest() = NativeMediaRequest(
             NativeMediaOperation.EXTRACT_SUBTITLES, listOf(source), destination,
-            NativeMediaOptions(overwrite = overwrite),
+            NativeMediaOptions(overwrite = overwrite, subtitleStreamIndex = streamIndex),
         )
     }
 
