@@ -195,6 +195,7 @@ int streamCopyTrim(const std::string& input_path, const std::string& output_path
     }
     status = avformat_write_header(output, nullptr);
     if (status < 0) goto cleanup;
+    bool seek_succeeded = false;
     {
         const int64_t seek_ts = av_rescale_q(start_ms, AVRational{1, 1000}, AV_TIME_BASE_Q);
         status = avformat_seek_file(input, -1, INT64_MIN, seek_ts, seek_ts, AVSEEK_FLAG_BACKWARD);
@@ -204,9 +205,11 @@ int streamCopyTrim(const std::string& input_path, const std::string& output_path
             avformat_flush(input);
             status = 0;
         } else {
+            seek_succeeded = true;
             avformat_flush(input);
         }
     }
+    av_dict_copy(&output->metadata, input->metadata, 0);
     packet = av_packet_alloc();
     if (packet == nullptr) { status = AVERROR(ENOMEM); goto cleanup; }
     while (!interruptJob(job.get())) {
@@ -231,8 +234,8 @@ int streamCopyTrim(const std::string& input_path, const std::string& output_path
         // Preserve the preceding video keyframe when seeking backward. It gives
         // stream-copy outputs a decodable GOP boundary, matching FFmpeg's -c copy
         // trim behavior; audio packets before the requested in-point are dropped.
-        const bool video_preroll = in_stream->codecpar->codec_type == AVMEDIA_TYPE_VIDEO &&
-                                   (packet->flags & AV_PKT_FLAG_KEY) != 0 &&
+        const bool video_preroll = seek_succeeded &&
+                                   in_stream->codecpar->codec_type == AVMEDIA_TYPE_VIDEO &&
                                    timestamp != AV_NOPTS_VALUE && timestamp < start_ts;
         if (timestamp != AV_NOPTS_VALUE && timestamp < start_ts && !video_preroll) {
             av_packet_unref(packet);
