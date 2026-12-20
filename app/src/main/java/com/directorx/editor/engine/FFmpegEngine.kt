@@ -63,7 +63,7 @@ class FFmpegEngine @Inject constructor(
     private fun nativeReady(): Boolean = runCatching { NativeMediaBridge.isFfmpegLinked() }.getOrDefault(false)
 
     private fun unsupported(operation: String): Boolean {
-        AppLog.w(TAG, "$operation is deferred: native C++ implementation is not available; no FFmpegKit fallback exists")
+        AppLog.w(TAG, "$operation is deferred: native C++ implementation is not available; no legacy execution fallback exists")
         return false
     }
 
