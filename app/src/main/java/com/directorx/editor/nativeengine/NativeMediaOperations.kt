@@ -39,16 +39,25 @@ class NativeMediaOperations(context: Context) {
         if (!parent.exists() && !parent.mkdirs()) throw IOException("Unable to create output directory")
         if (!parent.isDirectory) throw IOException("Output parent is not a directory")
 
-        val id = NativeMediaBridge.nativeCreateJob()
-        val stagedInput = when (input) {
+        val inputFile = when (input) {
             is NativeMediaSource.FilePath -> File(input.absolutePath).also {
-                require(it.isFile && it.canRead()) { "Input file is unavailable" }
+                require(it.isAbsolute && it.isFile && it.canRead()) { "Input file is unavailable" }
             }
-            is NativeMediaSource.ContentUri -> stageContentUri(input.uri)
+            is NativeMediaSource.ContentUri -> null
         }
-        val temporaryOutput = File(parent, ".${output.name}.native-${id}.tmp")
+        if (inputFile != null && runCatching { inputFile.canonicalFile == output.canonicalFile }.getOrDefault(true)) {
+            throw IllegalArgumentException("Input and output must be different files")
+        }
+
+        val id = NativeMediaBridge.nativeCreateJob()
+        val extension = output.extension.ifBlank { "mp4" }
+        val stem = output.nameWithoutExtension.ifBlank { "trim" }
+        val temporaryOutput = File(parent, ".$stem.native-$id.$extension")
         val nativeFinished = CompletableDeferred<Unit>()
+        val workerDispatched = AtomicBoolean(false)
+        var stagedInput: File? = null
         try {
+            stagedInput = inputFile ?: stageContentUri((input as NativeMediaSource.ContentUri).uri)
             temporaryOutput.delete()
             val response = runNativeTrim(
                 id,
@@ -57,6 +66,7 @@ class NativeMediaOperations(context: Context) {
                 startMs,
                 endMs,
                 nativeFinished,
+                workerDispatched,
             )
             val result = JSONObject(response)
             if (!result.optBoolean("success", false)) {
@@ -74,16 +84,17 @@ class NativeMediaOperations(context: Context) {
                     NativeMediaFailure("INVALID_OUTPUT", "Native trim produced no usable output.", true)
                 )
             }
-            // Same-directory rename is atomic on Android's app-private filesystem.
             Os.rename(temporaryOutput.absolutePath, output.absolutePath)
             return output
         } catch (cancelled: CancellationException) {
-            // Keep staged files alive until the native worker has actually exited.
-            withContext(NonCancellable) { nativeFinished.await() }
+            if (workerDispatched.get()) {
+                // Keep staged files alive until libavformat has actually exited.
+                withContext(NonCancellable) { nativeFinished.await() }
+            }
             throw cancelled
         } finally {
             temporaryOutput.delete()
-            if (input is NativeMediaSource.ContentUri) stagedInput.delete()
+            if (input is NativeMediaSource.ContentUri) stagedInput?.delete()
             runCatching { NativeMediaBridge.nativeReleaseJob(id) }
         }
     }
@@ -111,6 +122,7 @@ class NativeMediaOperations(context: Context) {
         startMs: Long,
         endMs: Long,
         nativeFinished: CompletableDeferred<Unit>,
+        workerDispatched: AtomicBoolean,
     ): String = suspendCancellableCoroutine { continuation ->
         val cancellationSent = AtomicBoolean(false)
         continuation.invokeOnCancellation {
@@ -119,6 +131,7 @@ class NativeMediaOperations(context: Context) {
             }
         }
         try {
+            workerDispatched.set(true)
             Dispatchers.IO.dispatch(continuation.context) {
                 try {
                     if (!continuation.isActive) return@dispatch
