@@ -61,6 +61,7 @@ data class NativeMediaOptions(
     val subtitleSource: NativeMediaSource? = null,
     val expectedDurationMs: Long? = null,
     val overwrite: Boolean = false,
+    val imageSequence: NativeImageSequenceDescriptor? = null,
 )
 
 /** Immutable request passed from a feature into the native engine. */
@@ -69,8 +70,10 @@ data class NativeMediaRequest(
     val sources: List<NativeMediaSource>,
     val destination: NativeMediaDestination? = null,
     val options: NativeMediaOptions = NativeMediaOptions(),
+    val executionTimeoutMs: Long = 30L * 60L * 1000L,
 ) {
     init {
+        require(executionTimeoutMs in 1_000L..3_600_000L) { "Execution timeout must be between 1 second and 1 hour" }
         require(sources.isNotEmpty() || operation == NativeMediaOperation.ENCODE_IMAGE_SEQUENCE) {
             "At least one source is required for this operation"
         }
@@ -104,6 +107,7 @@ sealed interface NativeMediaEvent {
     }
 
     data class Warning(val code: String, val message: String) : NativeMediaEvent
+    data class StateChanged(val state: NativeMediaJobState) : NativeMediaEvent
 }
 
 data class NativeMediaResult(
@@ -126,6 +130,7 @@ data class NativeMediaFailure(
  * than once; await() returns the terminal result and cancel() is idempotent.
  */
 interface NativeMediaJob {
+    val state: NativeMediaJobState
     val id: Long
     val events: Flow<NativeMediaEvent>
     suspend fun await(): NativeMediaResult

@@ -9,6 +9,10 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import java.io.File
@@ -26,6 +30,7 @@ class NativeMediaEngineImpl(
     private val scope: CoroutineScope,
 ) : NativeMediaEngine {
     private val appContext = context.applicationContext
+    private val heavyOperationSlots = Semaphore(1)
 
     override suspend fun submit(request: NativeMediaRequest): NativeMediaJob {
         if (!NativeMediaBridge.isFfmpegLinked()) {
@@ -229,7 +234,7 @@ class NativeMediaEngineImpl(
                     )
                 )
             }
-            return NativeOperationJob(id, scope, operation)
+            return NativeOperationJob(id, scope, request.executionTimeoutMs, heavyOperationSlots) { heavyOperationSlots.withPermit { operation() } }
         } catch (error: Throwable) {
             runCatching { NativeMediaBridge.nativeReleaseJob(id) }
             throw error
@@ -250,21 +255,46 @@ class NativeMediaEngineImpl(
 private class NativeOperationJob(
     override val id: Long,
     scope: CoroutineScope,
+    private val executionTimeoutMs: Long,
+    private val heavyOperationSlots: Semaphore,
     operation: suspend () -> NativeMediaResult,
 ) : NativeMediaJob {
     private val released = AtomicBoolean(false)
-    private val mutableEvents = MutableSharedFlow<NativeMediaEvent>(replay = 1, extraBufferCapacity = 8)
+    private val lifecycle = NativeMediaJobStateMachine()
+    private val mutableEvents = MutableSharedFlow<NativeMediaEvent>(replay = 8, extraBufferCapacity = 16)
     override val events: Flow<NativeMediaEvent> = mutableEvents
+    override val state: NativeMediaJobState get() = lifecycle.state
+
+    private fun transition(next: NativeMediaJobState) {
+        if (lifecycle.transition(next)) mutableEvents.tryEmit(NativeMediaEvent.StateChanged(next))
+    }
+
+    init { transition(NativeMediaJobState.QUEUED) }
 
     private val work: Deferred<NativeMediaResult> = scope.async(
         context = Dispatchers.IO,
         start = kotlinx.coroutines.CoroutineStart.LAZY,
     ) {
         try {
+            transition(NativeMediaJobState.RUNNING)
             mutableEvents.emit(NativeMediaEvent.Progress(0.0, null, null))
-            val result = operation()
-            mutableEvents.emit(NativeMediaEvent.Progress(1.0, result.durationMs, result.durationMs))
-            result
+            try {
+                val result = withTimeout(executionTimeoutMs) { operation() }
+                mutableEvents.emit(NativeMediaEvent.Progress(1.0, result.durationMs, result.durationMs))
+                transition(NativeMediaJobState.SUCCEEDED)
+                result
+            } catch (timeout: TimeoutCancellationException) {
+                transition(NativeMediaJobState.CANCELLING)
+                requestNativeCancellation()
+                transition(NativeMediaJobState.FAILED)
+                throw NativeMediaException(NativeMediaFailure("EXECUTION_TIMEOUT", "Native media operation exceeded its execution time budget.", true), timeout)
+            } catch (cancelled: CancellationException) {
+                transition(NativeMediaJobState.CANCELLED)
+                throw cancelled
+            } catch (error: Throwable) {
+                transition(NativeMediaJobState.FAILED)
+                throw error
+            }
         } finally {
             releaseNativeHandle()
         }
@@ -276,7 +306,9 @@ private class NativeOperationJob(
         } catch (cancelled: CancellationException) {
             withContext(NonCancellable) {
                 requestNativeCancellation()
+                transition(NativeMediaJobState.CANCELLING)
                 work.cancelAndJoin()
+                if (!lifecycle.isTerminal) transition(NativeMediaJobState.CANCELLED)
                 releaseNativeHandle()
             }
             throw cancelled
@@ -288,8 +320,10 @@ private class NativeOperationJob(
     override suspend fun cancel() {
         withContext(NonCancellable) {
             if (!work.isCompleted) {
+                transition(NativeMediaJobState.CANCELLING)
                 requestNativeCancellation()
                 work.cancelAndJoin()
+                if (!lifecycle.isTerminal) transition(NativeMediaJobState.CANCELLED)
             }
             releaseNativeHandle()
         }
