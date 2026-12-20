@@ -469,11 +469,11 @@ Java_com_directorx_editor_nativeengine_NativeMediaBridge_nativeExtractSubtitleTr
 
 #if DIRECTORX_FFMPEG_AVAILABLE
     const int status = extractSubtitleTrack(input_path, output_path, stream_index, job);
-    const std::string result = status < 0 ? failureResult(status) : "{\\"success\\":true}";
+    const std::string result = status < 0 ? failureResult(status) : "{\"success\":true}";
     return env->NewStringUTF(result.c_str());
 #else
     (void)stream_index;
-    return env->NewStringUTF("{\\"success\\":false,\\"errorCode\\":-1}");
+    return env->NewStringUTF("{\"success\":false,\"errorCode\":-1}");
 #endif
 }
 
