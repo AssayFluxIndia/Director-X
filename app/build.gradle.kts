@@ -514,7 +514,7 @@ val generateRuntimeOpenSourceNotices by tasks.registering {
     group = "verification"
     description = "Generates a complete, resolved-runtime open-source notice inventory."
     val registryFile = rootProject.file("scripts/capability_registry.json")
-    val nativeLockFile = rootProject.file("third_party/ffmpeg-kit-next/native-lock.json")
+    val nativeLockFile = rootProject.file("third_party/ffmpeg/native-lock.json")
     val generatedFile = runtimeNoticeGeneratedDir.map { it.file("RuntimeOpenSourceLicensesGenerated.kt") }
     val reportFile = layout.buildDirectory.file("reports/runtime-notices/runtime-notices.json")
     inputs.files(
@@ -587,7 +587,7 @@ val generateRuntimeOpenSourceNotices by tasks.registering {
                 version = version,
                 artifact = artifact,
                 license = nativeLicenseFor(licenseExpression).forProject(nativeProjectUrl(purl)),
-                complianceNote = "Vendored native component recorded in third_party/ffmpeg-kit-next/native-lock.json.",
+                complianceNote = "Vendored native component recorded in third_party/ffmpeg/native-lock.json.",
                 origin = "native-lock.json",
             )
         }
@@ -651,7 +651,7 @@ val generateNativeSbom by tasks.registering(Exec::class) {
     description = "Validates native dependency provenance/advisories and writes deterministic SBOMs."
     workingDir(rootProject.projectDir)
     commandLine("python", "scripts/verify_native_supply_chain.py")
-    inputs.file(rootProject.file("third_party/ffmpeg-kit-next/native-lock.json"))
+    inputs.file(rootProject.file("third_party/ffmpeg/native-lock.json"))
     outputs.files(
         layout.buildDirectory.file("reports/native-sbom/cyclonedx.json"),
         layout.buildDirectory.file("reports/native-sbom/spdx.json"),
@@ -869,7 +869,7 @@ tasks.withType<Test>().configureEach {
         "docs/models.md",
         "scripts/capability_registry.json",
         "scripts/package_identity.json",
-        "third_party/ffmpeg-kit-next/native-lock.json",
+        "third_party/ffmpeg/native-lock.json",
         "gradle/libs.versions.toml",
         "gradle/wrapper/gradle-wrapper.properties",
         "fastlane/metadata/android/en-US/full_description.txt",
@@ -1030,14 +1030,14 @@ dependencies {
 }
 
 
-val verifyFfmpegKitMigrationBoundary by tasks.registering(Exec::class) {
+val verifyNoLegacyFfmpegApi by tasks.registering(Exec::class) {
     group = "verification"
     description = "Rejects every production-source reference to the removed FFmpegKit API."
-    inputs.file(rootProject.file("scripts/guard_ffmpegkit_migration.py"))
+    inputs.file(rootProject.file("scripts/guard_no_legacy_ffmpeg_api.py"))
     inputs.dir(rootProject.file("app/src/main"))
     inputs.dir(rootProject.file("app/src/qa"))
     inputs.dir(rootProject.file("app/src/release"))
-    commandLine("python3", rootProject.file("scripts/guard_ffmpegkit_migration.py").absolutePath)
+    commandLine("python3", rootProject.file("scripts/guard_no_legacy_ffmpeg_api.py").absolutePath)
 }
 
 val phase0RepositoryAudit by tasks.registering(Exec::class) {
@@ -1060,7 +1060,7 @@ val phase0RepositoryAudit by tasks.registering(Exec::class) {
 }
 
 tasks.matching { it.name == "check" }.configureEach {
-    dependsOn(verifyFfmpegKitMigrationBoundary)
+    dependsOn(verifyNoLegacyFfmpegApi)
 }
 
 baselineProfile {

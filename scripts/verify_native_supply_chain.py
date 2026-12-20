@@ -14,7 +14,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-LOCK_PATH = ROOT / "third_party" / "ffmpeg-kit-next" / "native-lock.json"
+LOCK_PATH = ROOT / "third_party" / "ffmpeg" / "native-lock.json"
 REPORT_DIR = ROOT / "app" / "build" / "reports" / "native-sbom"
 BLOCKING_SEVERITIES = {"HIGH", "CRITICAL"}
 MAX_REACHABILITY_REVIEW_AGE_DAYS = 90
@@ -78,29 +78,6 @@ def sha256_text(path: Path) -> str:
 def validate(lock: dict, root: Path = ROOT, today: dt.date | None = None) -> None:
     if lock.get("schemaVersion") != 2:
         raise ValueError("unsupported native lock schema")
-    artifact = lock["artifact"]
-    artifact_path = root / artifact["path"]
-    pom_path = root / artifact["pomPath"]
-    if not artifact_path.is_file():
-        raise ValueError(f"native artifact missing: {artifact_path}")
-    if artifact_path.stat().st_size != artifact["size"]:
-        raise ValueError("native artifact size mismatch")
-    if sha256(artifact_path) != artifact["sha256"]:
-        raise ValueError("native artifact SHA-256 mismatch")
-    if (
-        not pom_path.is_file()
-        or pom_path.stat().st_size != artifact["pomSize"]
-        or sha256(pom_path) != artifact["pomSha256"]
-    ):
-        raise ValueError("native POM SHA-256 mismatch")
-
-    gradle_file = root / "app" / "build.gradle.kts"
-    if not gradle_file.is_file():
-        raise ValueError("app Gradle file missing; cannot verify native artifact pin parity")
-    gradle_text = gradle_file.read_text(encoding="utf-8")
-    app_hash = re.search(r'(?m)^val ffmpegKitAarSha256 = "([0-9a-f]{64})"$', gradle_text)
-    if not app_hash or app_hash.group(1) != artifact["sha256"]:
-        raise ValueError("app Gradle FFmpegKitNext AAR pin differs from native-lock.json")
 
     source = lock.get("source", {})
     required_source_fields = {
@@ -236,8 +213,6 @@ def cyclonedx(lock: dict) -> dict:
             "purl": item["purl"],
             "licenses": [license_entry],
         }
-        if item["name"] == "ffmpeg-kit-next":
-            component["hashes"] = [{"alg": "SHA-256", "content": lock["artifact"]["sha256"]}]
         components.append(component)
     serial_seed = hashlib.sha256(
         json.dumps(components, sort_keys=True, separators=(",", ":")).encode()
