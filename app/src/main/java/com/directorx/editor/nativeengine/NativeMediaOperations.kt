@@ -57,11 +57,12 @@ class NativeMediaOperations(context: Context) {
         val workerDispatched = AtomicBoolean(false)
         var stagedInput: File? = null
         try {
-            stagedInput = inputFile ?: stageContentUri((input as NativeMediaSource.ContentUri).uri)
+            val actualInput = inputFile ?: stageContentUri((input as NativeMediaSource.ContentUri).uri)
+            stagedInput = actualInput
             temporaryOutput.delete()
             val response = runNativeTrim(
                 id,
-                stagedInput.absolutePath,
+                actualInput.absolutePath,
                 temporaryOutput.absolutePath,
                 startMs,
                 endMs,

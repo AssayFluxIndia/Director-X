@@ -161,6 +161,7 @@ int streamCopyTrim(const std::string& input_path, const std::string& output_path
     AVFormatContext* output = nullptr;
     AVPacket* packet = nullptr;
     std::vector<int> stream_map;
+    bool seek_succeeded = false;
     if (input == nullptr) return AVERROR(ENOMEM);
     input->interrupt_callback.callback = interruptJob;
     input->interrupt_callback.opaque = job.get();
@@ -195,7 +196,6 @@ int streamCopyTrim(const std::string& input_path, const std::string& output_path
     }
     status = avformat_write_header(output, nullptr);
     if (status < 0) goto cleanup;
-    bool seek_succeeded = false;
     {
         const int64_t seek_ts = av_rescale_q(start_ms, AVRational{1, 1000}, AV_TIME_BASE_Q);
         status = avformat_seek_file(input, -1, INT64_MIN, seek_ts, seek_ts, AVSEEK_FLAG_BACKWARD);
