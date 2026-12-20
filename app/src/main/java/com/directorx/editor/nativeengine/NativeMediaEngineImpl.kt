@@ -89,6 +89,31 @@ class NativeMediaEngineImpl(
                     }
                     task
                 }
+                NativeMediaOperation.ENCODE_PCM_M4A -> {
+                    requireSources(request, 1)
+                    val destination = request.destination as? NativeMediaDestination.FilePath
+                        ?: throw invalidRequest("PCM16LE-to-M4A encoding requires a file-path destination.")
+                    val output = File(destination.absolutePath)
+                    if (output.exists() && !request.options.overwrite) {
+                        throw invalidRequest("Destination already exists; set overwrite=true to replace it.")
+                    }
+                    val source = request.sources.single()
+                    val sampleRate = request.options.sampleRateHz
+                        ?: throw invalidRequest("PCM16LE-to-M4A encoding requires sampleRateHz.")
+                    val channels = request.options.channelCount ?: 1
+                    val task: suspend () -> NativeMediaResult = {
+                        NativeMediaOperations(appContext).encodePcm16leToM4a(
+                            input = source,
+                            output = output,
+                            sampleRateHz = sampleRate,
+                            channelCount = channels,
+                            overwrite = request.options.overwrite,
+                        )
+                        executeNativeProbe(appContext, NativeMediaSource.FilePath(output.absolutePath), id)
+                            .copy(output = destination)
+                    }
+                    task
+                }
                 NativeMediaOperation.EXTRACT_AUDIO_WAV -> {
                     requireSources(request, 1)
                     val destination = request.destination as? NativeMediaDestination.FilePath
