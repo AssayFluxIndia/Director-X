@@ -31,6 +31,12 @@ The following operations are not yet implemented in the native engine:
 
 Progress events currently report start and terminal completion only; in-flight native progress is not yet implemented. Native SAF staging exists for trim, subtitle extraction, audio extraction, concatenation, and video transcode; probing supports seekable descriptor-backed sources only. Existing editing consumers still call the FFmpegKit-backed `FFmpegEngine`, and FFmpegKit remains packaged.
 
+## Latest validation snapshot
+
+- Four-ABI JNI compile/link and 16 KB ELF LOAD alignment passed for armeabi-v7a (NEON runtime), arm64-v8a, x86, and x86_64 using the preserved FFmpeg runtime artifacts. Validation run: [50576067335](https://github.com/AssayFluxIndia/Director-X/actions/runs/50576067335).
+- Android API 35 instrumentation validation is still running; it has not yet produced a passing result. Run: [50576060182](https://github.com/AssayFluxIndia/Director-X/actions/runs/50576060182).
+- The operation implementations added in this phase are not production-accepted until the Android runtime tests and parity checks pass.
+
 ## Phase 3 acceptance gates
 
 - Build and publish the standalone runtime for all four app ABIs, with the ARMv7 NEON build handled by the correct suffixed library names.
