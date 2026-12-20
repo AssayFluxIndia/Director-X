@@ -6,19 +6,20 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * First production implementation of NativeMediaEngine.
+ * Typed native media job dispatcher.
  *
- * Probe is supported by the native FFmpeg C API. Other operations fail closed
- * with UNSUPPORTED_OPERATION until their native implementation and parity tests
- * are landed; they are never silently routed to an incomplete implementation.
+ * Only operations with a native implementation and a defined Android I/O
+ * policy are admitted here. Unsupported enum values fail closed; no implicit
+ * FFmpegKit fallback is hidden behind this API.
  */
 class NativeMediaEngineImpl(
     context: Context,
@@ -27,39 +28,82 @@ class NativeMediaEngineImpl(
     private val appContext = context.applicationContext
 
     override suspend fun submit(request: NativeMediaRequest): NativeMediaJob {
-        if (request.operation != NativeMediaOperation.PROBE) {
-            throw NativeMediaException(
-                NativeMediaFailure(
-                    code = "UNSUPPORTED_OPERATION",
-                    message = "This native media operation has not passed its implementation and parity tests yet.",
-                    recoverable = false,
-                )
-            )
-        }
-        if (request.sources.size != 1) {
-            throw NativeMediaException(
-                NativeMediaFailure(
-                    code = "INVALID_INPUT",
-                    message = "Native media probing requires exactly one source.",
-                    recoverable = false,
-                )
-            )
-        }
         val id = NativeMediaBridge.nativeCreateJob()
-        return NativeProbeJob(id, appContext, request.sources.single(), scope)
+        try {
+            val operation: suspend () -> NativeMediaResult = when (request.operation) {
+                NativeMediaOperation.PROBE -> {
+                    requireSources(request, 1)
+                    val source = request.sources.single()
+                    {
+                        executeNativeProbe(appContext, source, id)
+                    }
+                }
+                NativeMediaOperation.STREAM_COPY_TRIM -> {
+                    requireSources(request, 1)
+                    val startMs = request.options.trimStartMs
+                        ?: throw invalidRequest("Stream-copy trim requires trimStartMs.")
+                    val endMs = request.options.trimEndMs
+                        ?: throw invalidRequest("Stream-copy trim requires trimEndMs.")
+                    val destination = request.destination as? NativeMediaDestination.FilePath
+                        ?: throw invalidRequest("Stream-copy trim requires a file-path destination.")
+                    val output = File(destination.absolutePath)
+                    if (output.exists() && !request.options.overwrite) {
+                        throw invalidRequest("Destination already exists; set overwrite=true to replace it.")
+                    }
+                    val source = request.sources.single()
+                    {
+                        NativeMediaOperations(appContext).streamCopyTrim(
+                            input = source,
+                            startMs = startMs,
+                            endMs = endMs,
+                            output = output,
+                        )
+                        val inspected = executeNativeProbe(
+                            appContext,
+                            NativeMediaSource.FilePath(output.absolutePath),
+                            id,
+                        )
+                        inspected.copy(output = destination)
+                    }
+                }
+                else -> throw NativeMediaException(
+                    NativeMediaFailure(
+                        code = "UNSUPPORTED_OPERATION",
+                        message = "Native operation ${request.operation} has not passed implementation and parity validation.",
+                        recoverable = false,
+                    )
+                )
+            }
+            return NativeOperationJob(id, scope, operation)
+        } catch (error: Throwable) {
+            runCatching { NativeMediaBridge.nativeReleaseJob(id) }
+            throw error
+        }
     }
+
+    private fun requireSources(request: NativeMediaRequest, count: Int) {
+        if (request.sources.size != count) {
+            throw invalidRequest("${request.operation} requires exactly $count source.")
+        }
+    }
+
+    private fun invalidRequest(message: String) = NativeMediaException(
+        NativeMediaFailure("INVALID_INPUT", message, recoverable = false)
+    )
 }
 
-private class NativeProbeJob(
+private class NativeOperationJob(
     override val id: Long,
-    private val context: Context,
-    private val source: NativeMediaSource,
     scope: CoroutineScope,
+    operation: suspend () -> NativeMediaResult,
 ) : NativeMediaJob {
     private val released = AtomicBoolean(false)
-    private val work: Deferred<NativeMediaResult> = scope.async(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
+    private val work: Deferred<NativeMediaResult> = scope.async(
+        context = Dispatchers.IO,
+        start = kotlinx.coroutines.CoroutineStart.LAZY,
+    ) {
         try {
-            executeNativeProbe(context, source, id)
+            operation()
         } finally {
             releaseNativeHandle()
         }
@@ -93,9 +137,7 @@ private class NativeProbeJob(
     }
 
     private fun requestNativeCancellation() {
-        if (!released.get()) {
-            runCatching { NativeMediaBridge.nativeCancelJob(id) }
-        }
+        if (!released.get()) runCatching { NativeMediaBridge.nativeCancelJob(id) }
     }
 
     private fun releaseNativeHandle() {
