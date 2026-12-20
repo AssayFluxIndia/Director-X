@@ -32,7 +32,7 @@ class NativeMediaBridgeInstrumentationTest {
         val id = NativeMediaBridge.nativeCreateJob()
         try {
             val result = NativeMediaBridge.probeFile(id, "/data/user/0/com.directorx.editor/cache/missing-directorx.mp4")
-            assertTrue(result.contains("\\"success\\":false"))
+            assertFalse(org.json.JSONObject(result).optBoolean("success", false))
             assertFalse(result.contains("Exception"))
         } finally {
             NativeMediaBridge.nativeReleaseJob(id)
