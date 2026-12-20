@@ -114,6 +114,45 @@ class NativeMediaOperations(context: Context) {
         }
     }
 
+    suspend fun extractSubtitleTrack(
+        input: NativeMediaSource,
+        output: File,
+        streamIndex: Int = -1,
+        overwrite: Boolean = false,
+    ): File = withContext(Dispatchers.IO) {
+        require(streamIndex >= -1) { "Subtitle stream index must be -1 or a valid stream index" }
+        val parent = output.absoluteFile.parentFile ?: throw IOException("Output must have a parent directory")
+        if (!parent.exists() && !parent.mkdirs()) throw IOException("Unable to create output directory")
+        if (!parent.isDirectory) throw IOException("Output parent is not a directory")
+        if (output.exists() && !overwrite) throw IOException("Output already exists and overwrite is disabled")
+        val sourceFile = when (input) {
+            is NativeMediaSource.FilePath -> File(input.absolutePath).also {
+                require(it.isAbsolute && it.isFile && it.canRead()) { "Input file is unavailable" }
+            }
+            is NativeMediaSource.ContentUri -> stageContentUri(input.uri)
+        }
+        val id = NativeMediaBridge.nativeCreateJob()
+        val temp = File(parent, ".${output.nameWithoutExtension}.subtitle-$id.${output.extension.ifBlank { "mks" }}")
+        try {
+            val response = NativeMediaBridge.extractSubtitleTrack(id, sourceFile.absolutePath, temp.absolutePath, streamIndex)
+            if (!JSONObject(response).optBoolean("success", false)) {
+                val code = JSONObject(response).optInt("errorCode", -1)
+                throw NativeMediaException(NativeMediaFailure("SUBTITLE_EXTRACTION_FAILED", "Native subtitle extraction failed (FFmpeg error $code).", true))
+            }
+            if (!temp.isFile || temp.length() <= 0L) throw IOException("Native subtitle extraction produced an empty file")
+            if (overwrite) Os.rename(temp.absolutePath, output.absolutePath)
+            else {
+                Os.link(temp.absolutePath, output.absolutePath)
+                temp.delete()
+            }
+            output
+        } finally {
+            temp.delete()
+            if (input is NativeMediaSource.ContentUri) sourceFile.delete()
+            runCatching { NativeMediaBridge.nativeReleaseJob(id) }
+        }
+    }
+
     private suspend fun stageContentUri(uri: Uri): File = withContext(Dispatchers.IO) {
         val staged = File.createTempFile("directorx-native-input-", ".media", appContext.cacheDir)
         try {
