@@ -15,12 +15,7 @@ Date: 2026-12-20
 
 ## Implementation test evidence
 
-The two Python test modules were executed against temporary fixture repositories:
-- test_guard_ffmpegkit_migration.py: 4 passed.
-- test_phase0_audit.py: 3 passed.
-- Total: 7 passed.
-
-These test only the new audit/guard tooling, not the app QA suite.
+The two Python test modules were added with temporary-fixture coverage for the audit parser and migration guard. The exact committed versions have not yet been executed against the Alpha checkout. Run the verification commands below before treating these tests as passing. They do not replace the app QA suite.
 
 ## Findings carried forward
 

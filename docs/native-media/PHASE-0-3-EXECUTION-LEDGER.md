@@ -13,7 +13,7 @@
 - [x] Inventory Kotlin JNI declarations against C++ JNI implementations.
 - [x] Inventory production reverse, subtitle-burn, image-sequence and loudness call sites.
 - [x] Inventory FFmpegKit references across repository text files and identify the sole approved legacy adapter.
-- [x] Harden and unit-test the FFmpegKit production-source guard.
+- [x] Harden the FFmpegKit production-source guard and add focused unit tests (execution pending).
 - [x] Wire the guard into the Android check lifecycle.
 - [x] Add a Gradle task to generate JSON and Markdown Phase 0 reports.
 - [ ] Run and archive Alpha QA assemble, JVM unit tests and lint. No GitHub Actions workflows are configured; this requires a local Gradle run.

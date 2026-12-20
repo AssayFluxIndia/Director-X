@@ -48,7 +48,7 @@ Python inventory tests do not replace Android compilation, JVM tests or lint.
 | Native operation and JNI mismatch inventory | Implemented |
 | Production legacy-call inventory | Implemented |
 | Four-ABI configuration inventory | Implemented |
-| Python audit/guard tests | 7 passed in the implementation test run |
+| Python audit/guard tests | Test modules added; committed versions still require execution |
 | QA assemble, JVM tests and lint on Alpha | Pending; no active GitHub Actions workflows or local Android SDK/Gradle execution in this session |
 | Physical-device/native ABI runtime baseline | Tracked under Phases 2–3; not inferred from configuration |
 
