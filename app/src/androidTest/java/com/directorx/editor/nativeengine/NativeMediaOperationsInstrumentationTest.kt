@@ -200,4 +200,56 @@ class NativeMediaOperationsInstrumentationTest {
         }
     }
 
+
+    @Test fun typedNativeEngineConcatenatesMatchingMediaStreams() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val source = File(context.cacheDir, "native-concat-source-${System.nanoTime()}.mp4")
+        val output = File(context.cacheDir, "native-concat-output-${System.nanoTime()}.mp4")
+        instrumentation.context.assets.open("trim-boundary.mp4").use { input ->
+            source.outputStream().use(input::copyTo)
+        }
+        val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val job = NativeMediaEngineImpl(context, engineScope).submit(
+                NativeMediaRequest(
+                    operation = NativeMediaOperation.CONCATENATE,
+                    sources = listOf(
+                        NativeMediaSource.FilePath(source.absolutePath),
+                        NativeMediaSource.FilePath(source.absolutePath),
+                    ),
+                    destination = NativeMediaDestination.FilePath(output.absolutePath),
+                )
+            )
+            val result = job.await()
+            assertTrue("concatenated output missing", output.isFile && output.length() > 0L)
+            assertEquals(NativeMediaDestination.FilePath(output.absolutePath), result.output)
+            assertTrue("concatenated output should contain video", result.hasVideo)
+        } finally {
+            engineScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+            source.delete()
+            output.delete()
+        }
+    }
+
+    @Test fun nativeSubtitleExtractionFailsClosedWhenFixtureHasNoSubtitleStream() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val source = File(context.cacheDir, "native-subtitle-source-${System.nanoTime()}.mp4")
+        val output = File(context.cacheDir, "native-subtitle-output-${System.nanoTime()}.srt")
+        instrumentation.context.assets.open("trim-boundary.mp4").use { input ->
+            source.outputStream().use(input::copyTo)
+        }
+        val id = NativeMediaBridge.nativeCreateJob()
+        try {
+            val response = NativeMediaBridge.extractSubtitleTrack(
+                id, source.absolutePath, output.absolutePath, -1
+            )
+            assertFalse("source without subtitles must fail", org.json.JSONObject(response).optBoolean("success", false))
+            assertFalse("failed extraction must not publish an output", output.exists())
+        } finally {
+            NativeMediaBridge.nativeReleaseJob(id)
+            source.delete()
+            output.delete()
+        }
+    }
+
 }
