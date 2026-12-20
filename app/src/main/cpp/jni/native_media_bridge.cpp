@@ -162,6 +162,7 @@ int streamCopyTrim(const std::string& input_path, const std::string& output_path
     AVPacket* packet = nullptr;
     std::vector<int> stream_map;
     bool seek_succeeded = false;
+    uint64_t packets_written = 0;
     if (input == nullptr) return AVERROR(ENOMEM);
     input->interrupt_callback.callback = interruptJob;
     input->interrupt_callback.opaque = job.get();
@@ -194,10 +195,13 @@ int streamCopyTrim(const std::string& input_path, const std::string& output_path
         status = avio_open(&output->pb, output_path.c_str(), AVIO_FLAG_WRITE);
         if (status < 0) goto cleanup;
     }
+    av_dict_copy(&output->metadata, input->metadata, 0);
     status = avformat_write_header(output, nullptr);
     if (status < 0) goto cleanup;
     {
-        const int64_t seek_ts = av_rescale_q(start_ms, AVRational{1, 1000}, AV_TIME_BASE_Q);
+        const int64_t input_origin = input->start_time == AV_NOPTS_VALUE ? 0 : input->start_time;
+        const int64_t relative_start = av_rescale_q(start_ms, AVRational{1, 1000}, AV_TIME_BASE_Q);
+        const int64_t seek_ts = input_origin + relative_start;
         status = avformat_seek_file(input, -1, INT64_MIN, seek_ts, seek_ts, AVSEEK_FLAG_BACKWARD);
         if (status < 0) {
             // Some non-indexed formats cannot seek. Restart from the beginning and
@@ -209,7 +213,6 @@ int streamCopyTrim(const std::string& input_path, const std::string& output_path
             avformat_flush(input);
         }
     }
-    av_dict_copy(&output->metadata, input->metadata, 0);
     packet = av_packet_alloc();
     if (packet == nullptr) { status = AVERROR(ENOMEM); goto cleanup; }
     while (!interruptJob(job.get())) {
@@ -225,8 +228,14 @@ int streamCopyTrim(const std::string& input_path, const std::string& output_path
         AVStream* in_stream = input->streams[source_index];
         AVStream* out_stream = output->streams[stream_map[source_index]];
         const int64_t timestamp = packet->dts != AV_NOPTS_VALUE ? packet->dts : packet->pts;
-        const int64_t start_ts = av_rescale_q(start_ms, AVRational{1, 1000}, in_stream->time_base);
-        const int64_t end_ts = av_rescale_q(end_ms, AVRational{1, 1000}, in_stream->time_base);
+        const int64_t stream_origin = in_stream->start_time != AV_NOPTS_VALUE
+            ? in_stream->start_time
+            : av_rescale_q(input->start_time == AV_NOPTS_VALUE ? 0 : input->start_time,
+                           AV_TIME_BASE_Q, in_stream->time_base);
+        const int64_t start_ts = stream_origin +
+            av_rescale_q(start_ms, AVRational{1, 1000}, in_stream->time_base);
+        const int64_t end_ts = stream_origin +
+            av_rescale_q(end_ms, AVRational{1, 1000}, in_stream->time_base);
         if (timestamp != AV_NOPTS_VALUE && timestamp >= end_ts) {
             av_packet_unref(packet);
             continue;
@@ -249,8 +258,10 @@ int streamCopyTrim(const std::string& input_path, const std::string& output_path
         status = av_interleaved_write_frame(output, packet);
         av_packet_unref(packet);
         if (status < 0) break;
+        ++packets_written;
     }
     if (interruptJob(job.get())) status = AVERROR_EXIT;
+    if (status >= 0 && packets_written == 0) status = AVERROR_INVALIDDATA;
     if (status >= 0) status = av_write_trailer(output);
 cleanup:
     if (packet != nullptr) av_packet_free(&packet);
