@@ -4,6 +4,9 @@ import android.content.Context
 import android.media.MediaExtractor
 import android.net.Uri
 import dagger.hilt.android.qualifiers.ApplicationContext
+import com.directorx.editor.nativeengine.NativeMediaBridge
+import com.directorx.editor.nativeengine.NativeMediaOperations
+import com.directorx.editor.nativeengine.NativeMediaSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -247,7 +250,6 @@ object MetadataSidecarPolicy {
 @Singleton
 class MetadataSidecarEngine @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val ffmpegEngine: FFmpegEngine,
 ) {
     suspend fun export(
         uri: Uri,
@@ -320,9 +322,16 @@ class MetadataSidecarEngine @Inject constructor(
         format: MetadataSidecarFormat,
         outputFile: File,
     ): Boolean {
-        if (track.trackIndex < 0 || !ffmpegEngine.isAvailable()) return false
+        if (track.trackIndex < 0 || !NativeMediaBridge.isFfmpegLinked()) return false
         val completed = withTimeoutOrNull(NativeProcessingPolicy.TIMEOUT_METADATA_SIDECAR_MS) {
-            ffmpegEngine.extractSubtitleTrack(uri, track.trackIndex, format, outputFile)
+            runCatching {
+                NativeMediaOperations(context).extractSubtitleTrack(
+                    input = NativeMediaSource.ContentUri(uri),
+                    output = outputFile,
+                    streamIndex = track.trackIndex,
+                    overwrite = true,
+                )
+            }.isSuccess
         } ?: false
         if (!completed || outputFile.length() <= 0L) return false
         val bytes = readBoundedBytes(outputFile, MAX_SIDECAR_BYTES) ?: return false
