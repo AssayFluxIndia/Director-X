@@ -47,9 +47,9 @@ jobs:
             source_sha="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${{ inputs.source_run_id }}" --jq '.head_sha')"
             source_run_id="${{ inputs.source_run_id }}"
           else
-            # Bootstrap against the already successful five-ABI/AAR assembly.
+            # Compile the current pushed C++ source against the preserved five-ABI/AAR assembly.
             source_run_id="50563391613"
-            source_sha="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${source_run_id}" --jq '.head_sha')"
+            source_sha="${GITHUB_SHA}"
           fi
           test -n "$source_sha"
           test -n "$source_run_id"
