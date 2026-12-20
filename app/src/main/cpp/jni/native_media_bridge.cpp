@@ -708,6 +708,7 @@ int encodePcm16leToM4a(const std::string& input_path, const std::string& output_
     AVPacket* encoded_packet = nullptr;
     AVFrame* decoded_frame = nullptr;
     AVFrame* converted_frame = nullptr;
+    AVFrame* chunk_frame = nullptr;
     int audio_index = -1;
     AVDictionary* input_options = nullptr;
     const AVInputFormat* raw_input_format = av_find_input_format("s16le");
@@ -720,28 +721,28 @@ int encodePcm16leToM4a(const std::string& input_path, const std::string& output_
     av_dict_set_int(&input_options, "channels", channels, 0);
     int status = avformat_open_input(&input, input_path.c_str(), raw_input_format, &input_options);
     av_dict_free(&input_options);
-    if (status < 0) goto cleanup_audio;
+    if (status < 0) goto cleanup_pcm_m4a;
     status = avformat_find_stream_info(input, nullptr);
-    if (status < 0) goto cleanup_audio;
+    if (status < 0) goto cleanup_pcm_m4a;
     audio_index = av_find_best_stream(input, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
-    if (audio_index < 0) { status = audio_index; goto cleanup_audio; }
+    if (audio_index < 0) { status = audio_index; goto cleanup_pcm_m4a; }
     {
         const AVCodec* codec = avcodec_find_decoder(input->streams[audio_index]->codecpar->codec_id);
-        if (codec == nullptr) { status = AVERROR_DECODER_NOT_FOUND; goto cleanup_audio; }
+        if (codec == nullptr) { status = AVERROR_DECODER_NOT_FOUND; goto cleanup_pcm_m4a; }
         decoder = avcodec_alloc_context3(codec);
-        if (decoder == nullptr) { status = AVERROR(ENOMEM); goto cleanup_audio; }
+        if (decoder == nullptr) { status = AVERROR(ENOMEM); goto cleanup_pcm_m4a; }
         status = avcodec_parameters_to_context(decoder, input->streams[audio_index]->codecpar);
-        if (status < 0) goto cleanup_audio;
+        if (status < 0) goto cleanup_pcm_m4a;
         status = avcodec_open2(decoder, codec, nullptr);
-        if (status < 0) goto cleanup_audio;
+        if (status < 0) goto cleanup_pcm_m4a;
     }
     {
         const AVCodec* codec = avcodec_find_encoder(AV_CODEC_ID_AAC);
-        if (codec == nullptr) { status = AVERROR_ENCODER_NOT_FOUND; goto cleanup_audio; }
+        if (codec == nullptr) { status = AVERROR_ENCODER_NOT_FOUND; goto cleanup_pcm_m4a; }
         encoder = avcodec_alloc_context3(codec);
-        if (encoder == nullptr) { status = AVERROR(ENOMEM); goto cleanup_audio; }
+        if (encoder == nullptr) { status = AVERROR(ENOMEM); goto cleanup_pcm_m4a; }
         encoder->sample_rate = sample_rate > 0 ? sample_rate : decoder->sample_rate;
-        if (encoder->sample_rate < 8000 || encoder->sample_rate > 192000) { status = AVERROR(EINVAL); goto cleanup_audio; }
+        if (encoder->sample_rate < 8000 || encoder->sample_rate > 192000) { status = AVERROR(EINVAL); goto cleanup_pcm_m4a; }
         encoder->sample_fmt = codec->sample_fmts != nullptr ? codec->sample_fmts[0] : AV_SAMPLE_FMT_FLTP;
         encoder->bit_rate = bitrate > 0 ? bitrate : 128000;
         encoder->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
@@ -753,47 +754,48 @@ int encodePcm16leToM4a(const std::string& input_path, const std::string& output_
             av_channel_layout_default(&decoder->ch_layout, 2);
             status = av_channel_layout_copy(&encoder->ch_layout, &decoder->ch_layout);
         }
-        if (status < 0) goto cleanup_audio;
+        if (status < 0) goto cleanup_pcm_m4a;
         status = avcodec_open2(encoder, codec, nullptr);
-        if (status < 0) goto cleanup_audio;
+        if (status < 0) goto cleanup_pcm_m4a;
     }
     status = avformat_alloc_output_context2(&output, nullptr, "ipod", output_path.c_str());
     if (status < 0 || output == nullptr) {
         if (status >= 0) status = AVERROR(EINVAL);
-        goto cleanup_audio;
+        goto cleanup_pcm_m4a;
     }
     output->interrupt_callback.callback = interruptJob;
     output->interrupt_callback.opaque = job.get();
 
     {
         AVStream* out_stream = avformat_new_stream(output, nullptr);
-        if (out_stream == nullptr) { status = AVERROR(ENOMEM); goto cleanup_audio; }
+        if (out_stream == nullptr) { status = AVERROR(ENOMEM); goto cleanup_pcm_m4a; }
         status = avcodec_parameters_from_context(out_stream->codecpar, encoder);
-        if (status < 0) goto cleanup_audio;
+        if (status < 0) goto cleanup_pcm_m4a;
         out_stream->time_base = encoder->time_base;
     }
     if (!(output->oformat->flags & AVFMT_NOFILE)) {
         status = avio_open(&output->pb, output_path.c_str(), AVIO_FLAG_WRITE);
-        if (status < 0) goto cleanup_audio;
+        if (status < 0) goto cleanup_pcm_m4a;
     }
     status = avformat_write_header(output, nullptr);
-    if (status < 0) goto cleanup_audio;
+    if (status < 0) goto cleanup_pcm_m4a;
     status = swr_alloc_set_opts2(&resampler, &encoder->ch_layout, encoder->sample_fmt,
                                  encoder->sample_rate, &decoder->ch_layout,
                                  decoder->sample_fmt, decoder->sample_rate, 0, nullptr);
     if (status < 0 || resampler == nullptr) {
         if (status >= 0) status = AVERROR(ENOMEM);
-        goto cleanup_audio;
+        goto cleanup_pcm_m4a;
     }
     status = swr_init(resampler);
-    if (status < 0) goto cleanup_audio;
+    if (status < 0) goto cleanup_pcm_m4a;
     packet = av_packet_alloc();
     encoded_packet = av_packet_alloc();
     decoded_frame = av_frame_alloc();
     converted_frame = av_frame_alloc();
-    if (packet == nullptr || encoded_packet == nullptr || decoded_frame == nullptr || converted_frame == nullptr) {
+    chunk_frame = av_frame_alloc();
+    if (packet == nullptr || encoded_packet == nullptr || decoded_frame == nullptr || converted_frame == nullptr || chunk_frame == nullptr) {
         status = AVERROR(ENOMEM);
-        goto cleanup_audio;
+        goto cleanup_pcm_m4a;
     }
     {
         auto drain_encoder = [&]() -> int {
@@ -809,6 +811,31 @@ int encodePcm16leToM4a(const std::string& input_path, const std::string& output_
             }
         };
         int64_t next_pts = 0;
+        auto send_converted = [&](int samples) -> int {
+            const int frame_limit = encoder->frame_size > 0 ? encoder->frame_size : samples;
+            for (int offset = 0; offset < samples; offset += frame_limit) {
+                const int count = std::min(frame_limit, samples - offset);
+                av_frame_unref(chunk_frame);
+                chunk_frame->format = encoder->sample_fmt;
+                chunk_frame->sample_rate = encoder->sample_rate;
+                chunk_frame->nb_samples = count;
+                int ret = av_channel_layout_copy(&chunk_frame->ch_layout, &encoder->ch_layout);
+                if (ret < 0) return ret;
+                ret = av_frame_get_buffer(chunk_frame, 0);
+                if (ret < 0) return ret;
+                ret = av_samples_copy(chunk_frame->extended_data, converted_frame->extended_data,
+                                      0, offset, count, encoder->ch_layout.nb_channels,
+                                      encoder->sample_fmt);
+                if (ret < 0) return ret;
+                chunk_frame->pts = next_pts;
+                next_pts += count;
+                ret = avcodec_send_frame(encoder, chunk_frame);
+                if (ret < 0) return ret;
+                ret = drain_encoder();
+                if (ret < 0) return ret;
+            }
+            return 0;
+        };
         auto convert_and_encode = [&](AVFrame* source_frame) -> int {
             const int output_samples = av_rescale_rnd(
                 swr_get_delay(resampler, decoder->sample_rate) + source_frame->nb_samples,
@@ -826,12 +853,8 @@ int encodePcm16leToM4a(const std::string& input_path, const std::string& output_
                               source_frame->nb_samples);
             if (ret < 0) return ret;
             converted_frame->nb_samples = ret;
-            converted_frame->pts = next_pts;
-            next_pts += ret;
             if (ret == 0) return 0;
-            ret = avcodec_send_frame(encoder, converted_frame);
-            if (ret < 0) return ret;
-            return drain_encoder();
+            return send_converted(ret);
         };
         auto drain_decoder = [&]() -> int {
             while (true) {
@@ -877,11 +900,7 @@ int encodePcm16leToM4a(const std::string& input_path, const std::string& output_
                 if (samples < 0) { status = samples; break; }
                 if (samples == 0) break;
                 converted_frame->nb_samples = samples;
-                converted_frame->pts = next_pts;
-                next_pts += samples;
-                status = avcodec_send_frame(encoder, converted_frame);
-                if (status < 0) break;
-                status = drain_encoder();
+                status = send_converted(samples);
                 if (status < 0) break;
             }
         }
@@ -896,6 +915,7 @@ cleanup_pcm_m4a:
     if (encoded_packet != nullptr) av_packet_free(&encoded_packet);
     if (decoded_frame != nullptr) av_frame_free(&decoded_frame);
     if (converted_frame != nullptr) av_frame_free(&converted_frame);
+    if (chunk_frame != nullptr) av_frame_free(&chunk_frame);
     if (resampler != nullptr) swr_free(&resampler);
     if (decoder != nullptr) avcodec_free_context(&decoder);
     if (encoder != nullptr) avcodec_free_context(&encoder);
