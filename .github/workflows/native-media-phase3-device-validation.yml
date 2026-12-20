@@ -158,11 +158,23 @@ jobs:
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
 
-      - name: Run native media instrumentation tests on API 35
+      - name: Run native media focused instrumentation tests on API 35
         shell: bash
         run: |
           set -euo pipefail
           bash ./gradlew --no-daemon :app:connectedQaAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.directorx.editor.nativeengine.NativeMediaBridgeInstrumentationTest,com.directorx.editor.nativeengine.NativeMediaOperationsInstrumentationTest
+
+      - name: Run QA unit test suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash ./gradlew --no-daemon :app:testQaUnitTest
+
+      - name: Run full QA instrumentation suite on API 35
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash ./gradlew --no-daemon :app:connectedQaAndroidTest
 
       - name: Capture emulator diagnostics
         if: always()
