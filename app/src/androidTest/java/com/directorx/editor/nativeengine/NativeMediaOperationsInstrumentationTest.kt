@@ -5,6 +5,9 @@ import android.content.Context
 import androidx.test.platform.app.InstrumentationRegistry
 import android.media.MediaMetadataRetriever
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -91,6 +94,35 @@ class NativeMediaOperationsInstrumentationTest {
                 retriever.release()
             }
         } finally {
+            source.delete()
+            output.delete()
+        }
+    }
+
+
+    @Test fun typedNativeEngineRunsStreamCopyTrimJob() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val source = File(context.cacheDir, "typed-native-trim-source-" + System.nanoTime() + ".mp4")
+        val output = File(context.cacheDir, "typed-native-trim-output-" + System.nanoTime() + ".mp4")
+        instrumentation.context.assets.open("trim-boundary.mp4").use { input ->
+            source.outputStream().use(input::copyTo)
+        }
+        val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val job = NativeMediaEngineImpl(context, engineScope).submit(
+                NativeMediaRequest(
+                    operation = NativeMediaOperation.STREAM_COPY_TRIM,
+                    sources = listOf(NativeMediaSource.FilePath(source.absolutePath)),
+                    destination = NativeMediaDestination.FilePath(output.absolutePath),
+                    options = NativeMediaOptions(trimStartMs = 250L, trimEndMs = 750L),
+                )
+            )
+            val result = job.await()
+            assertTrue("typed trim output missing", output.isFile && output.length() > 0L)
+            assertEquals(NativeMediaDestination.FilePath(output.absolutePath), result.output)
+            assertTrue("typed trim result should report video", result.hasVideo)
+        } finally {
+            engineScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
             source.delete()
             output.delete()
         }
