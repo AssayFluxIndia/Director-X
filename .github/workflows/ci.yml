@@ -17,7 +17,7 @@ concurrency:
 jobs:
   android:
     name: Android debug build, unit tests and lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - name: Check out source
@@ -41,7 +41,8 @@ jobs:
           set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
           set -o pipefail
-          # API 37 is currently published on the preview channel for the runner's SDK index.
+          # Use the pinned LTS runner image: ubuntu-latest can advance its SDK image/index
+          # independently and has intermittently omitted the API 37 preview package.
           "$SDKMANAGER" --channel=3 --install "platform-tools" "platforms;android-37" "build-tools;37.0.0" "cmake;3.22.1" "ndk;27.3.13750724"
 
       - name: Verify Gradle wrapper
