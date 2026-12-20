@@ -44,7 +44,9 @@ class ReleaseEvidenceTests(unittest.TestCase):
     def test_rejects_path_traversal(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            manifest = self.manifest_for(root / "not-used")
+            artifact = root / "app.aab"
+            artifact.write_bytes(b"release candidate")
+            manifest = self.manifest_for(artifact)
             manifest["artifacts"][0] = {"path": "../outside", "sha256": "a" * 64}
             self.assertTrue(any("escapes evidence root" in error
                                 for error in validate_manifest(manifest, root)))
