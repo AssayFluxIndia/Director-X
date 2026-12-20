@@ -24,7 +24,6 @@ class OpenSourceLicensesTest {
 
     @Test
     fun registryContainsReleaseNoticeObligationDependencies() {
-        assertNotNull(OpenSourceLicenses.noticeForArtifact("third_party/ffmpeg-kit-next/ffmpeg-kit-next-9.0.2.aar"))
         assertNotNull(OpenSourceLicenses.noticeForArtifact("io.github.kaleyravideo:android-deepfilternet"))
     }
 
@@ -63,23 +62,6 @@ class OpenSourceLicensesTest {
     }
 
     @Test
-    fun ffmpegKitNoticePreservesSourceOfferAndLgplProfile() {
-        val notice = OpenSourceLicenses.ffmpegKitNotice()
-
-        assertTrue(notice.version.contains("9.0.2"))
-        assertTrue(notice.version.contains("FFmpeg 9.0.2"))
-        assertTrue(notice.licenseName.contains("Lesser General Public License"))
-        assertTrue(notice.licenseText.contains("LGPL"))
-        assertTrue(notice.sourceOfferText.orEmpty().contains("source", ignoreCase = true))
-        assertTrue(notice.sourceOfferText.orEmpty().contains("LGPL v3.0-or-later"))
-        assertTrue(notice.sourceOfferText.orEmpty().contains("directorx-security.patch"))
-        assertTrue(notice.sourceOfferText.orEmpty().contains("9f04bf1e3c97def70b98e198cb80a57b43ef5b45"))
-        assertTrue(notice.sourceOfferText.orEmpty().contains("nix-android.sh"))
-        assertTrue(notice.complianceNote.orEmpty().contains("res/raw/source.txt"))
-        assertTrue(notice.complianceNote.orEmpty().contains("ffmpeg_kit_next_source_offer.txt"))
-    }
-
-    @Test
     fun requiredApacheDependenciesAreMarkedApacheLicensed() {
         val apacheArtifacts = listOf(
             "com.google.mediapipe:tasks-vision",
@@ -95,10 +77,5 @@ class OpenSourceLicensesTest {
         }
     }
 
-    @Test
-    fun onlyFfmpegKitCurrentlyNeedsSourceOfferCopy() {
-        val sourceOfferArtifacts = OpenSourceLicenses.dependenciesWithSourceOffers().map { it.artifact }
 
-        assertEquals(listOf("third_party/ffmpeg-kit-next/ffmpeg-kit-next-9.0.2.aar"), sourceOfferArtifacts)
-    }
 }

@@ -161,8 +161,8 @@ object SmartRenderEngine {
      * produce, so the gap-bridging step is left to a future bridge pass on
      * the composer side.
      *
-     * The composer can stitch run outputs through the source-pinned
-     * FFmpegKitNext concat demuxer.
+     * The composer stitches compatible run outputs through the native C++
+     * concatenation operation.
      */
     fun planRuns(segments: List<RenderSegment>): List<RenderRun> {
         if (segments.isEmpty()) return emptyList()
