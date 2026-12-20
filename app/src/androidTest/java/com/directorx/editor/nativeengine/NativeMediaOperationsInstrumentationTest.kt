@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import android.media.MediaMetadataRetriever
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,6 +48,24 @@ class NativeMediaOperationsInstrumentationTest {
         assertEquals(before.toList(), output.readBytes().toList())
         output.delete()
     }
+    @Test fun nativeTrimReturnsStructuredFailureForMissingInput() {
+        val id = NativeMediaBridge.nativeCreateJob()
+        try {
+            val output = File(context.cacheDir, "native-trim-missing-${System.nanoTime()}.mp4")
+            val response = NativeMediaBridge.streamCopyTrim(
+                id,
+                File(context.cacheDir, "missing-native-input.mp4").absolutePath,
+                output.absolutePath,
+                0L,
+                1000L,
+            )
+            assertFalse("missing source must not report success", org.json.JSONObject(response).optBoolean("success", false))
+            assertTrue("failed native trim must not create an output", !output.exists())
+        } finally {
+            NativeMediaBridge.nativeReleaseJob(id)
+        }
+    }
+
     @Test fun nativeStreamCopyTrimProducesReadableMp4FromFixture() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val source = File(context.cacheDir, "native-trim-source-${System.nanoTime()}.mp4")
