@@ -4,6 +4,10 @@ import android.content.Context
 import android.net.Uri
 import android.system.Os
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONObject
 import java.io.File
@@ -43,6 +47,7 @@ class NativeMediaOperations(context: Context) {
             is NativeMediaSource.ContentUri -> stageContentUri(input.uri)
         }
         val temporaryOutput = File(parent, ".${output.name}.native-${id}.tmp")
+        val nativeFinished = CompletableDeferred<Unit>()
         try {
             temporaryOutput.delete()
             val response = runNativeTrim(
@@ -51,6 +56,7 @@ class NativeMediaOperations(context: Context) {
                 temporaryOutput.absolutePath,
                 startMs,
                 endMs,
+                nativeFinished,
             )
             val result = JSONObject(response)
             if (!result.optBoolean("success", false)) {
@@ -71,6 +77,10 @@ class NativeMediaOperations(context: Context) {
             // Same-directory rename is atomic on Android's app-private filesystem.
             Os.rename(temporaryOutput.absolutePath, output.absolutePath)
             return output
+        } catch (cancelled: CancellationException) {
+            // Keep staged files alive until the native worker has actually exited.
+            withContext(NonCancellable) { nativeFinished.await() }
+            throw cancelled
         } finally {
             temporaryOutput.delete()
             if (input is NativeMediaSource.ContentUri) stagedInput.delete()
@@ -100,6 +110,7 @@ class NativeMediaOperations(context: Context) {
         outputPath: String,
         startMs: Long,
         endMs: Long,
+        nativeFinished: CompletableDeferred<Unit>,
     ): String = suspendCancellableCoroutine { continuation ->
         val cancellationSent = AtomicBoolean(false)
         continuation.invokeOnCancellation {
@@ -107,16 +118,23 @@ class NativeMediaOperations(context: Context) {
                 runCatching { NativeMediaBridge.nativeCancelJob(jobId) }
             }
         }
-        Dispatchers.IO.dispatch(continuation.context) {
-            try {
-                if (!continuation.isActive) return@dispatch
-                val response = NativeMediaBridge.streamCopyTrim(
-                    jobId, inputPath, outputPath, startMs, endMs
-                )
-                if (continuation.isActive) continuation.resume(response)
-            } catch (error: Throwable) {
-                if (continuation.isActive) continuation.resumeWithException(error)
+        try {
+            Dispatchers.IO.dispatch(continuation.context) {
+                try {
+                    if (!continuation.isActive) return@dispatch
+                    val response = NativeMediaBridge.streamCopyTrim(
+                        jobId, inputPath, outputPath, startMs, endMs
+                    )
+                    if (continuation.isActive) continuation.resume(response)
+                } catch (error: Throwable) {
+                    if (continuation.isActive) continuation.resumeWithException(error)
+                } finally {
+                    nativeFinished.complete(Unit)
+                }
             }
+        } catch (error: Throwable) {
+            nativeFinished.complete(Unit)
+            throw error
         }
     }
 }
