@@ -98,6 +98,18 @@ class NativeRuntimePackagingTests(unittest.TestCase):
                 self.assertIn("native-runtime/armeabi-v7a/lib/libavcodec.so", archive.namelist())
                 self.assertNotIn("native-runtime/armeabi-v7a/lib/libffmpegkit.so", archive.namelist())
 
+
+    def test_armv7_neon_aar_uses_suffixed_library_names(self):
+        for name in package_module.CORE_LIBRARIES:
+            self.assertEqual(
+                package_module.aar_library_name(name, "armeabi-v7a-neon"),
+                name.removesuffix(".so") + "_neon.so",
+            )
+        self.assertEqual(
+            package_module.aar_library_name("libavutil.so", "armeabi-v7a"),
+            "libavutil.so",
+        )
+
     def test_rejects_bad_alignment(self):
         with self.assertRaises(ValueError):
             package_module.validate_page_alignment(

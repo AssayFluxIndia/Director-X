@@ -122,6 +122,13 @@ def copy_headers(source: Path, destination: Path) -> int:
     return count
 
 
+def aar_library_name(name: str, variant: str) -> str:
+    """Return the actual AAR entry name for the selected Android build variant."""
+    if variant == "armeabi-v7a-neon":
+        return name.removesuffix(".so") + "_neon.so"
+    return name
+
+
 def package(aar: Path, variant: str, source: Path, output: Path) -> dict:
     if variant not in ABI_LAYOUT:
         raise ValueError(f"unsupported build variant: {variant}")
@@ -132,7 +139,7 @@ def package(aar: Path, variant: str, source: Path, output: Path) -> dict:
         names = set(archive.namelist())
         libraries = {}
         for name in CORE_LIBRARIES:
-            archive_path = f"jni/{aar_abi}/{name}"
+            archive_path = f"jni/{aar_abi}/{aar_library_name(name, variant)}"
             if archive_path not in names:
                 raise ValueError(f"required FFmpeg C library missing from AAR: {archive_path}")
             libraries[name] = archive.read(archive_path)
