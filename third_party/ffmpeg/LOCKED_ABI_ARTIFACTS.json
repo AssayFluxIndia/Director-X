@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "status": "LOCKED_PRESERVED",
-  "policy": "Do not rebuild FFmpeg or regenerate ABI AARs. Consume only the immutable artifacts listed below unless the repository owner explicitly authorizes a new build.",
+  "policy": "Do not rebuild FFmpeg or regenerate ABI payloads. Consume only the immutable standalone FFmpeg C library artifacts listed below unless the repository owner explicitly authorizes a new build.",
   "source": {
     "workflowRunId": 50595668425,
     "workflowRunUrl": "https://github.com/AssayFluxIndia/Director-X/actions/runs/50595668425",
@@ -43,7 +43,7 @@
   "combinedArtifacts": [
     {
       "artifactId": 17355685556,
-      "name": "ffmpeg-kit-next-9.0.2-native-promotion",
+      "name": "directorx-ffmpeg-native-promotion",
       "sha256": "1c0ed7ae2d1d2b5d51124d5098a8cd10c9d3d18161909fd2e959705c1acbb83b"
     },
     {

@@ -82,7 +82,7 @@ def render(r):
  lines += ["","## Native operation and JNI coverage","",f"- Declared operations: {len(n['declared'])}",f"- Dispatched operations: {len(n['dispatched'])}",f"- Not dispatched: {', '.join(n['notDispatched']) or 'none'}",f"- Kotlin JNI without C++: {', '.join(n['missingCpp']) or 'none'}",f"- C++ JNI without Kotlin: {', '.join(n['missingKotlin']) or 'none'}","","## Production legacy call sites",""]
  for k,items in r["legacyCallers"].items():
   lines.append(f"### {k} ({len(items)})");lines += [f"- {x['path']}:{x['line']} — {x['text']}" for x in items]
- lines += ["","## Legacy wrapper reference inventory","",f"- Matching lines: {r['ffmpegKit']['referenceLines']}",f"- Approved adapter: {r['ffmpegKit']['allowedAdapter']}",f"- Production references outside adapter: {len(r['ffmpegKit']['productionReferencesOutsideAdapter'])}"]
+ lines += ["","## Legacy wrapper reference inventory","",f"- Matching lines: {r['legacyWrapper']['referenceLines']}",f"- Production references: {len(r['legacyWrapper']['productionReferences'])}"]
  lines += [f"- {x['path']}:{x['line']} [{x['category']}] {x['text']}" for x in r["legacyWrapperReferences"]]
  lines += ["","## CI and required verification","",f"- Workflow files present: {len(r['workflowFiles'])}"]+[f"- {x}" for x in r["requiredGradleTasks"]]
  lines += ["","This inventory does not prove Gradle, native ABI loading or device operations passed.",""];return "\n".join(lines)

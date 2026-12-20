@@ -70,7 +70,6 @@ def assemble(input_root: Path, output_dir: Path, lock_path: Path) -> dict:
         "build": lock.get("build", {}),
         "components": [
             item for item in lock.get("components", [])
-            if item.get("name") != "ffmpeg-kit-next"
         ],
         "sourceBuildVariants": list(VARIANTS),
         "packagedAbis": sorted(SELECTED),
@@ -101,7 +100,7 @@ def main() -> int:
     parser.add_argument(
         "--native-lock",
         type=Path,
-        default=Path("third_party/ffmpeg-kit-next/native-lock.json"),
+        default=Path("third_party/ffmpeg/native-lock.json"),
     )
     args = parser.parse_args()
     manifest = assemble(args.input_root, args.output_dir, args.native_lock)
