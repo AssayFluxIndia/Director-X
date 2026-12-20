@@ -3,7 +3,12 @@
 from pathlib import Path
 import re
 ROOT=Path(__file__).resolve().parents[1]
-PATTERNS=(re.compile(r"com\\.arthenica\\.ffmpegkit"),re.compile(r"\\b(?:FFmpegKit|FFmpegKitConfig|ReturnCode)\\b"),re.compile(r"libffmpegkit\\.so"),re.compile(r"smart-exception-java"))
+PATTERNS=(
+    re.compile(r"com\.arthenica\.ffmpegkit"),
+    re.compile(r"\b(?:FFmpegKit|FFmpegKitConfig|ReturnCode)\b"),
+    re.compile(r"libffmpegkit\.so"),
+    re.compile(r"smart-exception-java"),
+)
 def main():
     errors=[]
     for source in ("main","qa","release"):
