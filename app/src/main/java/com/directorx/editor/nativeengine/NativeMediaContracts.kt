@@ -50,6 +50,7 @@ data class NativeMediaOptions(
     val trimStartMs: Long? = null,
     val trimEndMs: Long? = null,
     val frameRate: Int? = null,
+    val targetHeight: Int? = null,
     val playbackSpeed: Double? = null,
     val sampleRateHz: Int? = null,
     val channelCount: Int? = null,
@@ -85,7 +86,8 @@ data class NativeMediaRequest(
             options.trimStartMs == null || options.trimEndMs == null ||
                 options.trimEndMs > options.trimStartMs
         ) { "Trim end must be greater than trim start" }
-        require(options.frameRate == null || options.frameRate in 1..240)
+        require(options.frameRate == null || options.frameRate in 1..120)
+        require(options.targetHeight == null || options.targetHeight in 144..2160)
         require(options.playbackSpeed == null || options.playbackSpeed.isFinite() && options.playbackSpeed > 0.0)
         require(options.sampleRateHz == null || options.sampleRateHz in 8_000..192_000)
         require(options.channelCount == null || options.channelCount in 1..8)
