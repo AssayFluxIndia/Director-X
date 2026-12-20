@@ -41,7 +41,8 @@ jobs:
           set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
           set -o pipefail
-          "$SDKMANAGER" --install "platform-tools" "platforms;android-37" "build-tools;37.0.0" "cmake;3.22.1" "ndk;27.3.13750724"
+          # API 37 is currently published on the preview channel for the runner's SDK index.
+          "$SDKMANAGER" --channel=3 --install "platform-tools" "platforms;android-37" "build-tools;37.0.0" "cmake;3.22.1" "ndk;27.3.13750724"
 
       - name: Verify Gradle wrapper
         run: ./gradlew --version
