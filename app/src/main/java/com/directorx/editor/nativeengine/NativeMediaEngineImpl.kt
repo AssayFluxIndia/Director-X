@@ -34,9 +34,10 @@ class NativeMediaEngineImpl(
                 NativeMediaOperation.PROBE -> {
                     requireSources(request, 1)
                     val source = request.sources.single()
-                    {
+                    val task: suspend () -> NativeMediaResult = {
                         executeNativeProbe(appContext, source, id)
                     }
+                    task
                 }
                 NativeMediaOperation.STREAM_COPY_TRIM -> {
                     requireSources(request, 1)
@@ -51,7 +52,7 @@ class NativeMediaEngineImpl(
                         throw invalidRequest("Destination already exists; set overwrite=true to replace it.")
                     }
                     val source = request.sources.single()
-                    {
+                    val task: suspend () -> NativeMediaResult = {
                         NativeMediaOperations(appContext).streamCopyTrim(
                             input = source,
                             startMs = startMs,
@@ -65,6 +66,7 @@ class NativeMediaEngineImpl(
                         )
                         inspected.copy(output = destination)
                     }
+                    task
                 }
                 else -> throw NativeMediaException(
                     NativeMediaFailure(
