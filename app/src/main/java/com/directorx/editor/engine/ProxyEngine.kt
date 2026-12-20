@@ -438,7 +438,7 @@ class ProxyEngine @Inject constructor(
                     // bundled libav* C runtime for a bounded software-decoded proxy.
                     partialFile.delete()
                     AppLog.i("ProxyEngine", "Media3 proxy decode failed; trying native C++ proxy transcode")
-                    val sourceMimeType = readVideoMimeType(sourceUri)
+                    val sourceMimeType = withContext(Dispatchers.IO) { readVideoMimeType(sourceUri) }
                     val encoded = if (
                         NativeMediaBridge.isFfmpegLinked() &&
                         isSupportedEditingProxyMimeType(sourceMimeType)
