@@ -128,4 +128,48 @@ class NativeMediaOperationsInstrumentationTest {
         }
     }
 
+    @Test fun typedNativeEngineProbesFixture() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val source = File(context.cacheDir, "typed-native-probe-" + System.nanoTime() + ".mp4")
+        instrumentation.context.assets.open("trim-boundary.mp4").use { input ->
+            source.outputStream().use(input::copyTo)
+        }
+        val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val job = NativeMediaEngineImpl(context, engineScope).submit(
+                NativeMediaRequest(
+                    operation = NativeMediaOperation.PROBE,
+                    sources = listOf(NativeMediaSource.FilePath(source.absolutePath)),
+                )
+            )
+            val result = job.await()
+            assertTrue("typed probe should find video", result.hasVideo)
+            assertTrue("typed probe should return dimensions", (result.videoWidth ?: 0) > 0 && (result.videoHeight ?: 0) > 0)
+            assertTrue("typed probe should return duration", (result.durationMs ?: 0L) > 0L)
+        } finally {
+            engineScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+            source.delete()
+        }
+    }
+
+    @Test fun typedNativeEngineRejectsUnimplementedOperationExplicitly() = runBlocking {
+        val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            try {
+                NativeMediaEngineImpl(context, engineScope).submit(
+                    NativeMediaRequest(
+                        operation = NativeMediaOperation.REVERSE_CLIP,
+                        sources = listOf(NativeMediaSource.FilePath("/unused/input.mp4")),
+                        destination = NativeMediaDestination.FilePath(File(context.cacheDir, "unused.mp4").absolutePath),
+                    )
+                )
+                throw AssertionError("Unimplemented operation must fail closed")
+            } catch (error: NativeMediaException) {
+                assertEquals("UNSUPPORTED_OPERATION", error.failure.code)
+            }
+        } finally {
+            engineScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        }
+    }
+
 }
