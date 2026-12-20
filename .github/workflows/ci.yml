@@ -43,7 +43,7 @@ jobs:
           set -o pipefail
           # Use the pinned LTS runner image: ubuntu-latest can advance its SDK image/index
           # independently and has intermittently omitted the API 37 preview package.
-          "$SDKMANAGER" --channel=3 --install "platform-tools" "platforms;android-37" "build-tools;37.0.0" "cmake;3.22.1" "ndk;27.3.13750724"
+          "$SDKMANAGER" --channel=3 --install "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "cmake;3.22.1" "ndk;27.3.13750724"
 
       - name: Verify Gradle wrapper
         run: ./gradlew --version
