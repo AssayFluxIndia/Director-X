@@ -325,4 +325,47 @@ class NativeMediaOperationsInstrumentationTest {
         }
     }
 
+
+    @Test fun typedNativeEngineCreatesProxyAndNormalizesFrameRate() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val source = File(context.cacheDir, "native-video-source-${System.nanoTime()}.mp4")
+        val proxy = File(context.cacheDir, "native-video-proxy-${System.nanoTime()}.mp4")
+        val normalized = File(context.cacheDir, "native-video-fps-${System.nanoTime()}.mp4")
+        instrumentation.context.assets.open("trim-boundary.mp4").use { input ->
+            source.outputStream().use(input::copyTo)
+        }
+        val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val proxyJob = NativeMediaEngineImpl(context, engineScope).submit(
+                NativeMediaRequest(
+                    operation = NativeMediaOperation.CREATE_EDITING_PROXY,
+                    sources = listOf(NativeMediaSource.FilePath(source.absolutePath)),
+                    destination = NativeMediaDestination.FilePath(proxy.absolutePath),
+                    options = NativeMediaOptions(targetHeight = 360, frameRate = 24),
+                )
+            )
+            val proxyResult = proxyJob.await()
+            assertTrue("proxy output missing", proxy.isFile && proxy.length() > 0L)
+            assertTrue(proxyResult.hasVideo)
+            assertTrue((proxyResult.videoHeight ?: Int.MAX_VALUE) <= 360)
+
+            val fpsJob = NativeMediaEngineImpl(context, engineScope).submit(
+                NativeMediaRequest(
+                    operation = NativeMediaOperation.NORMALIZE_FRAME_RATE,
+                    sources = listOf(NativeMediaSource.FilePath(source.absolutePath)),
+                    destination = NativeMediaDestination.FilePath(normalized.absolutePath),
+                    options = NativeMediaOptions(frameRate = 24),
+                )
+            )
+            val fpsResult = fpsJob.await()
+            assertTrue("normalized output missing", normalized.isFile && normalized.length() > 0L)
+            assertTrue(fpsResult.hasVideo)
+        } finally {
+            engineScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+            source.delete()
+            proxy.delete()
+            normalized.delete()
+        }
+    }
+
 }
