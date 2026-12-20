@@ -5,6 +5,7 @@ on:
     branches: [Alpha]
     paths:
       - ".github/workflows/native-jni-cpp-validation.yml"
+      - "app/src/main/cpp/**"
   workflow_run:
     workflows: ["FFMPEG NATIVE BUILD 9.0.2"]
     types: [completed]
