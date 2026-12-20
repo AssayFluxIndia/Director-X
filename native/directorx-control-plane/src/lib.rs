@@ -87,16 +87,20 @@ fn validate_request(bytes: &[u8]) -> Result<JobRequest, DxStatus> {
         return Err(DxStatus::InvalidRequest);
     }
     const IMPLEMENTED: &[&str] = &[
-        "PROBE", "STREAM_COPY_TRIM", "EXTRACT_SUBTITLES", "CONCATENATE",
-        "EXTRACT_AUDIO_WAV", "EXTRACT_AUDIO_PCM_S16LE", "ENCODE_PCM_M4A",
-        "CREATE_EDITING_PROXY", "NORMALIZE_FRAME_RATE",
+        "PROBE",
+        "STREAM_COPY_TRIM",
+        "EXTRACT_SUBTITLES",
+        "CONCATENATE",
+        "EXTRACT_AUDIO_WAV",
+        "EXTRACT_AUDIO_PCM_S16LE",
+        "ENCODE_PCM_M4A",
+        "CREATE_EDITING_PROXY",
+        "NORMALIZE_FRAME_RATE",
     ];
     if !IMPLEMENTED.contains(&request.operation.as_str()) {
         return Err(DxStatus::UnsupportedOperation);
     }
-    if request.operation != "PROBE"
-        && (request.source.is_none() || request.destination.is_none())
-    {
+    if request.operation != "PROBE" && (request.source.is_none() || request.destination.is_none()) {
         return Err(DxStatus::InvalidRequest);
     }
     Ok(request)
@@ -111,7 +115,10 @@ fn create_job(bytes: &[u8]) -> Result<u64, DxStatus> {
     }
     jobs().lock().map_err(|_| DxStatus::Internal)?.insert(
         handle,
-        Job { state: DxJobState::Queued, error_code: 0 },
+        Job {
+            state: DxJobState::Queued,
+            error_code: 0,
+        },
     );
     Ok(handle)
 }
@@ -121,15 +128,21 @@ pub extern "C" fn dx_runtime_abi_version() -> u32 {
     ABI_VERSION
 }
 
-/// request must point to request_len readable bytes; out_handle must be writable.
+/// Creates a job from a bounded UTF-8 JSON request.
+///
+/// # Safety
+/// `request` must point to `request_len` readable bytes for the duration of
+/// this call, and `out_handle` must point to writable storage for one u64.
 #[no_mangle]
 pub unsafe extern "C" fn dx_job_create(
     request: *const u8,
     request_len: usize,
     out_handle: *mut u64,
 ) -> u32 {
-    if request.is_null() || out_handle.is_null()
-        || request_len == 0 || request_len > MAX_REQUEST_BYTES
+    if request.is_null()
+        || out_handle.is_null()
+        || request_len == 0
+        || request_len > MAX_REQUEST_BYTES
     {
         return DxStatus::InvalidArgument as u32;
     }
@@ -142,10 +155,15 @@ pub unsafe extern "C" fn dx_job_create(
             }
             Err(status) => status as u32,
         }
-    })).unwrap_or(DxStatus::Internal as u32)
+    }))
+    .unwrap_or(DxStatus::Internal as u32)
 }
 
-/// out_event must point to writable storage for one DxJobEvent.
+/// Copies the current job event into caller-owned storage.
+///
+/// # Safety
+/// `out_event` must point to writable, properly aligned storage for one
+/// `DxJobEvent` for the duration of this call.
 #[no_mangle]
 pub unsafe extern "C" fn dx_job_poll(handle: u64, out_event: *mut DxJobEvent) -> u32 {
     if handle == 0 || out_event.is_null() {
@@ -168,7 +186,8 @@ pub unsafe extern "C" fn dx_job_poll(handle: u64, out_event: *mut DxJobEvent) ->
             });
         }
         DxStatus::Ok as u32
-    })).unwrap_or(DxStatus::Internal as u32)
+    }))
+    .unwrap_or(DxStatus::Internal as u32)
 }
 
 #[no_mangle]
@@ -188,7 +207,8 @@ pub extern "C" fn dx_job_cancel(handle: u64) -> u32 {
             job.state = DxJobState::Cancelled;
         }
         DxStatus::Ok as u32
-    })).unwrap_or(DxStatus::Internal as u32)
+    }))
+    .unwrap_or(DxStatus::Internal as u32)
 }
 
 #[no_mangle]
@@ -206,7 +226,8 @@ pub extern "C" fn dx_job_release(handle: u64) -> u32 {
         } else {
             DxStatus::NotFound as u32
         }
-    })).unwrap_or(DxStatus::Internal as u32)
+    }))
+    .unwrap_or(DxStatus::Internal as u32)
 }
 
 #[cfg(test)]
@@ -226,8 +247,16 @@ mod tests {
 
     #[test]
     fn rejects_unimplemented_phase_three_operations() {
-        for operation in ["REVERSE_CLIP", "BURN_SUBTITLES", "NORMALIZE_LOUDNESS", "ENCODE_IMAGE_SEQUENCE"] {
-            assert_eq!(validate_request(&request(operation)).err(), Some(DxStatus::UnsupportedOperation));
+        for operation in [
+            "REVERSE_CLIP",
+            "BURN_SUBTITLES",
+            "NORMALIZE_LOUDNESS",
+            "ENCODE_IMAGE_SEQUENCE",
+        ] {
+            assert_eq!(
+                validate_request(&request(operation)).err(),
+                Some(DxStatus::UnsupportedOperation)
+            );
         }
     }
 
@@ -236,7 +265,10 @@ mod tests {
         let zero = br#"{"schema_version":1,"operation":"PROBE","budget":{"max_output_bytes":0,"max_duration_ms":1}}"#;
         let future = br#"{"schema_version":2,"operation":"PROBE","budget":{"max_output_bytes":1,"max_duration_ms":1}}"#;
         assert_eq!(validate_request(zero).err(), Some(DxStatus::InvalidRequest));
-        assert_eq!(validate_request(future).err(), Some(DxStatus::InvalidRequest));
+        assert_eq!(
+            validate_request(future).err(),
+            Some(DxStatus::InvalidRequest)
+        );
     }
 
     #[test]
@@ -244,9 +276,15 @@ mod tests {
         let handle = create_job(&request("PROBE")).expect("valid request");
         assert_eq!(dx_job_cancel(handle), DxStatus::Ok as u32);
         let mut event = DxJobEvent::default();
-        assert_eq!(unsafe { dx_job_poll(handle, &mut event) }, DxStatus::Ok as u32);
+        assert_eq!(
+            unsafe { dx_job_poll(handle, &mut event) },
+            DxStatus::Ok as u32
+        );
         assert_eq!(event.state, DxJobState::Cancelled as u32);
         assert_eq!(dx_job_release(handle), DxStatus::Ok as u32);
-        assert_eq!(unsafe { dx_job_poll(handle, &mut event) }, DxStatus::NotFound as u32);
+        assert_eq!(
+            unsafe { dx_job_poll(handle, &mut event) },
+            DxStatus::NotFound as u32
+        );
     }
 }
