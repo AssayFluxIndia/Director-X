@@ -1,5 +1,7 @@
 #include <jni.h>
 #include <atomic>
+#include <algorithm>
+#include <cstring>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
@@ -602,6 +604,52 @@ Java_com_directorx_editor_nativeengine_NativeMediaBridge_nativeExtractSubtitleTr
     return env->NewStringUTF(result.c_str());
 #else
     (void)stream_index;
+    return env->NewStringUTF("{\"success\":false,\"errorCode\":-1}");
+#endif
+}
+
+
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_directorx_editor_nativeengine_NativeMediaBridge_nativeConcatenate(
+    JNIEnv* env, jobject, jlong job_id, jobjectArray java_inputs, jstring java_output) {
+    if (java_inputs == nullptr || java_output == nullptr) {
+        throwIllegalArgument(env, "Input list and output path must not be null");
+        return nullptr;
+    }
+    const jsize count = env->GetArrayLength(java_inputs);
+    if (count < 2) {
+        throwIllegalArgument(env, "Concatenation requires at least two inputs");
+        return nullptr;
+    }
+    auto job = findJob(env, job_id);
+    if (!job) return nullptr;
+    std::vector<std::string> input_paths;
+    input_paths.reserve(static_cast<size_t>(count));
+    for (jsize i = 0; i < count; ++i) {
+        auto item = static_cast<jstring>(env->GetObjectArrayElement(java_inputs, i));
+        if (item == nullptr) {
+            throwIllegalArgument(env, "Input paths must not contain null values");
+            return nullptr;
+        }
+        const char* chars = env->GetStringUTFChars(item, nullptr);
+        if (chars == nullptr) {
+            env->DeleteLocalRef(item);
+            return nullptr;
+        }
+        input_paths.emplace_back(chars);
+        env->ReleaseStringUTFChars(item, chars);
+        env->DeleteLocalRef(item);
+    }
+    const char* output_chars = env->GetStringUTFChars(java_output, nullptr);
+    if (output_chars == nullptr) return nullptr;
+    const std::string output_path(output_chars);
+    env->ReleaseStringUTFChars(java_output, output_chars);
+#if DIRECTORX_FFMPEG_AVAILABLE
+    const int status = concatenateInputs(input_paths, output_path, job);
+    const std::string result = status < 0 ? failureResult(status) : "{\"success\":true}";
+    return env->NewStringUTF(result.c_str());
+#else
     return env->NewStringUTF("{\"success\":false,\"errorCode\":-1}");
 #endif
 }
