@@ -1143,3 +1143,25 @@ afterEvaluate {
     registerJvmVisualVerificationTask("compareJvmVisualVerification", "compare")
     registerJvmVisualVerificationTask("verifyJvmVisualVerification", "verify")
 }
+
+
+// Phase 2 release gate: never ship the debug-only JNI stub or a partial FFmpeg runtime.
+val verifyInstalledStandaloneFfmpegRuntime by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Verifies all four standalone FFmpeg C runtimes and public headers are installed."
+    inputs.file(rootProject.file("scripts/verify_installed_ffmpeg_runtime.py"))
+    inputs.dir(rootProject.file("app/src/main/jniLibs"))
+    inputs.dir(rootProject.file("app/src/main/cpp/third_party/ffmpeg"))
+    commandLine(
+        "python3",
+        rootProject.file("scripts/verify_installed_ffmpeg_runtime.py").absolutePath,
+        "--root",
+        rootProject.projectDir.absolutePath,
+    )
+}
+
+tasks.configureEach {
+    if (name == "preReleaseBuild" || name == "externalNativeBuildRelease") {
+        dependsOn(verifyInstalledStandaloneFfmpegRuntime)
+    }
+}
