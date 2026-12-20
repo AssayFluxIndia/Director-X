@@ -39,6 +39,35 @@ class NativeMediaEngineImpl(
                     }
                     task
                 }
+                NativeMediaOperation.CREATE_EDITING_PROXY,
+                NativeMediaOperation.NORMALIZE_FRAME_RATE -> {
+                    requireSources(request, 1)
+                    val destination = request.destination as? NativeMediaDestination.FilePath
+                        ?: throw invalidRequest("Video transcode requires a file-path destination.")
+                    val fps = request.options.frameRate ?: 30
+                    val height = if (request.operation == NativeMediaOperation.CREATE_EDITING_PROXY) {
+                        request.options.targetHeight ?: 480
+                    } else {
+                        0
+                    }
+                    val output = File(destination.absolutePath)
+                    if (output.exists() && !request.options.overwrite) {
+                        throw invalidRequest("Destination already exists; set overwrite=true to replace it.")
+                    }
+                    val source = request.sources.single()
+                    val task: suspend () -> NativeMediaResult = {
+                        NativeMediaOperations(appContext).transcodeVideo(
+                            input = source,
+                            output = output,
+                            targetHeight = height,
+                            targetFps = fps,
+                            overwrite = request.options.overwrite,
+                        )
+                        executeNativeProbe(appContext, NativeMediaSource.FilePath(output.absolutePath), id)
+                            .copy(output = destination)
+                    }
+                    task
+                }
                 NativeMediaOperation.EXTRACT_AUDIO_PCM_S16LE -> {
                     requireSources(request, 1)
                     val destination = request.destination as? NativeMediaDestination.FilePath
