@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from verify_installed_ffmpeg_runtime import ABIS, HEADERS, LIBRARIES, validate
+from scripts.verify_installed_ffmpeg_runtime import ABIS, HEADERS, LIBRARIES, validate
 
 
 class InstalledRuntimeTests(unittest.TestCase):
