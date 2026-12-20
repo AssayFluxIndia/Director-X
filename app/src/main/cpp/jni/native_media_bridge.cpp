@@ -152,6 +152,110 @@ std::string probeDescriptor(int borrowed_fd, const std::shared_ptr<JobState>& jo
     close(owned_fd);
     return result;
 }
+int streamCopyTrim(const std::string& input_path, const std::string& output_path,
+                   int64_t start_ms, int64_t end_ms,
+                   const std::shared_ptr<JobState>& job) {
+    if (start_ms < 0 || end_ms <= start_ms) return AVERROR(EINVAL);
+    AVFormatContext* input = nullptr;
+    AVFormatContext* output = nullptr;
+    AVPacket* packet = nullptr;
+    int status = avformat_open_input(&input, input_path.c_str(), nullptr, nullptr);
+    if (status < 0) return status;
+    input->interrupt_callback.callback = interruptJob;
+    input->interrupt_callback.opaque = job.get();
+    status = avformat_find_stream_info(input, nullptr);
+    if (status < 0) goto cleanup;
+    status = avformat_alloc_output_context2(&output, nullptr, nullptr, output_path.c_str());
+    if (status < 0 || output == nullptr) {
+        if (status >= 0) status = AVERROR(EINVAL);
+        goto cleanup;
+    }
+    output->avoid_negative_ts = AVFMT_AVOID_NEG_TS_MAKE_ZERO;
+    output->interrupt_callback.callback = interruptJob;
+    output->interrupt_callback.opaque = job.get();
+    std::vector<int> stream_map(input->nb_streams, -1);
+    for (unsigned int i = 0; i < input->nb_streams; ++i) {
+        AVStream* in_stream = input->streams[i];
+        if (in_stream->codecpar->codec_type == AVMEDIA_TYPE_ATTACHMENT ||
+            in_stream->codecpar->codec_type == AVMEDIA_TYPE_DATA) continue;
+        AVStream* out_stream = avformat_new_stream(output, nullptr);
+        if (out_stream == nullptr) { status = AVERROR(ENOMEM); goto cleanup; }
+        status = avcodec_parameters_copy(out_stream->codecpar, in_stream->codecpar);
+        if (status < 0) goto cleanup;
+        out_stream->codecpar->codec_tag = 0;
+        out_stream->time_base = in_stream->time_base;
+        stream_map[i] = out_stream->index;
+    }
+    if (!(output->oformat->flags & AVFMT_NOFILE)) {
+        status = avio_open(&output->pb, output_path.c_str(), AVIO_FLAG_WRITE);
+        if (status < 0) goto cleanup;
+    }
+    status = avformat_write_header(output, nullptr);
+    if (status < 0) goto cleanup;
+    {
+        const int64_t seek_ts = av_rescale_q(start_ms, AVRational{1, 1000}, AV_TIME_BASE_Q);
+        status = avformat_seek_file(input, -1, INT64_MIN, seek_ts, seek_ts, AVSEEK_FLAG_BACKWARD);
+        if (status < 0) {
+            // Some non-indexed formats cannot seek. Restart from the beginning and
+            // discard packets before the requested range instead of failing silently.
+            avformat_flush(input);
+            status = 0;
+        } else {
+            avformat_flush(input);
+        }
+    }
+    packet = av_packet_alloc();
+    if (packet == nullptr) { status = AVERROR(ENOMEM); goto cleanup; }
+    while (!interruptJob(job.get())) {
+        status = av_read_frame(input, packet);
+        if (status == AVERROR_EOF) { status = 0; break; }
+        if (status < 0) break;
+        const int source_index = packet->stream_index;
+        if (source_index < 0 || static_cast<unsigned int>(source_index) >= input->nb_streams ||
+            stream_map[source_index] < 0) {
+            av_packet_unref(packet);
+            continue;
+        }
+        AVStream* in_stream = input->streams[source_index];
+        AVStream* out_stream = output->streams[stream_map[source_index]];
+        const int64_t timestamp = packet->dts != AV_NOPTS_VALUE ? packet->dts : packet->pts;
+        const int64_t start_ts = av_rescale_q(start_ms, AVRational{1, 1000}, in_stream->time_base);
+        const int64_t end_ts = av_rescale_q(end_ms, AVRational{1, 1000}, in_stream->time_base);
+        if (timestamp != AV_NOPTS_VALUE && timestamp >= end_ts) {
+            av_packet_unref(packet);
+            continue;
+        }
+        // Preserve the preceding video keyframe when seeking backward. It gives
+        // stream-copy outputs a decodable GOP boundary, matching FFmpeg's -c copy
+        // trim behavior; audio packets before the requested in-point are dropped.
+        const bool video_preroll = in_stream->codecpar->codec_type == AVMEDIA_TYPE_VIDEO &&
+                                   (packet->flags & AV_PKT_FLAG_KEY) != 0 &&
+                                   timestamp != AV_NOPTS_VALUE && timestamp < start_ts;
+        if (timestamp != AV_NOPTS_VALUE && timestamp < start_ts && !video_preroll) {
+            av_packet_unref(packet);
+            continue;
+        }
+        packet->stream_index = out_stream->index;
+        packet->pos = -1;
+        if (packet->pts != AV_NOPTS_VALUE) packet->pts -= start_ts;
+        if (packet->dts != AV_NOPTS_VALUE) packet->dts -= start_ts;
+        av_packet_rescale_ts(packet, in_stream->time_base, out_stream->time_base);
+        status = av_interleaved_write_frame(output, packet);
+        av_packet_unref(packet);
+        if (status < 0) break;
+    }
+    if (interruptJob(job.get())) status = AVERROR_EXIT;
+    if (status >= 0) status = av_write_trailer(output);
+cleanup:
+    if (packet != nullptr) av_packet_free(&packet);
+    if (output != nullptr && !(output->oformat->flags & AVFMT_NOFILE) && output->pb != nullptr)
+        avio_closep(&output->pb);
+    if (output != nullptr) avformat_free_context(output);
+    if (input != nullptr) avformat_close_input(&input);
+    if (status < 0) std::remove(output_path.c_str());
+    return status;
+}
+
 #endif
 } // namespace
 
@@ -218,6 +322,33 @@ Java_com_directorx_editor_nativeengine_NativeMediaBridge_nativeProbeFd(JNIEnv* e
     if (!job) return nullptr;
 #if DIRECTORX_FFMPEG_AVAILABLE
     const std::string result = probeDescriptor(fd, job);
+    return env->NewStringUTF(result.c_str());
+#else
+    return env->NewStringUTF("{\\"success\\":false,\\"errorCode\\":-1}");
+#endif
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_directorx_editor_nativeengine_NativeMediaBridge_nativeStreamCopyTrim(
+    JNIEnv* env, jobject, jlong job_id, jstring java_input, jstring java_output,
+    jlong start_ms, jlong end_ms) {
+    if (java_input == nullptr || java_output == nullptr) {
+        throwIllegalArgument(env, "Input and output paths must not be null");
+        return nullptr;
+    }
+    auto job = findJob(env, job_id);
+    if (!job) return nullptr;
+    const char* input_chars = env->GetStringUTFChars(java_input, nullptr);
+    if (input_chars == nullptr) return nullptr;
+    const std::string input_path(input_chars);
+    env->ReleaseStringUTFChars(java_input, input_chars);
+    const char* output_chars = env->GetStringUTFChars(java_output, nullptr);
+    if (output_chars == nullptr) return nullptr;
+    const std::string output_path(output_chars);
+    env->ReleaseStringUTFChars(java_output, output_chars);
+#if DIRECTORX_FFMPEG_AVAILABLE
+    const int status = streamCopyTrim(input_path, output_path, start_ms, end_ms, job);
+    const std::string result = status < 0 ? failureResult(status) : "{\\"success\\":true}";
     return env->NewStringUTF(result.c_str());
 #else
     return env->NewStringUTF("{\\"success\\":false,\\"errorCode\\":-1}");

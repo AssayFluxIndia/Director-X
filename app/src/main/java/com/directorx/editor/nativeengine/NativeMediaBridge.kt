@@ -12,12 +12,19 @@ internal object NativeMediaBridge {
     external fun nativeReleaseJob(jobId: Long): Boolean
     external fun nativeProbeFile(jobId: Long, absolutePath: String): String
     external fun nativeProbeFd(jobId: Long, fileDescriptor: Int): String
+    external fun nativeStreamCopyTrim(jobId: Long, inputPath: String, outputPath: String, startMs: Long, endMs: Long): String
 
     fun diagnostics(): String = nativeBuildInfo()
 
     fun probeFile(jobId: Long, absolutePath: String): String {
         require(absolutePath.isNotBlank()) { "Media path must not be blank" }
         return nativeProbeFile(jobId, absolutePath)
+    }
+
+    fun streamCopyTrim(jobId: Long, inputPath: String, outputPath: String, startMs: Long, endMs: Long): String {
+        require(inputPath.isNotBlank() && outputPath.isNotBlank())
+        require(startMs >= 0L && endMs > startMs)
+        return nativeStreamCopyTrim(jobId, inputPath, outputPath, startMs, endMs)
     }
 
     /** Native duplicates the descriptor; the ParcelFileDescriptor remains Kotlin-owned. */
