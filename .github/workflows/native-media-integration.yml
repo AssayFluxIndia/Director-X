@@ -125,12 +125,18 @@ jobs:
           "$sdkmanager_path" --install "ndk;27.3.13750724" "cmake;3.22.1"
           test -f "$ANDROID_SDK_ROOT/ndk/27.3.13750724/build/cmake/android.toolchain.cmake"
 
+      - name: Install Python branding render dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check --user CairoSVG Pillow
+
       - name: Compile JNI against the saved FFmpeg headers and libraries for every supported ABI
         shell: bash
         run: |
           set -euo pipefail
           export ANDROID_SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          for pair in "armeabi-v7a ffmpeg-abi-armeabi-v7a-neon" "arm64-v8a ffmpeg-abi-arm64-v8a" "x86 ffmpeg-abi-x86" "x86_64 ffmpeg-abi-x86_64"; do
+          for pair in "armeabi-v7a ffmpeg-abi-armeabi-v7a" "arm64-v8a ffmpeg-abi-arm64-v8a" "x86 ffmpeg-abi-x86" "x86_64 ffmpeg-abi-x86_64"; do
             read -r abi artifact <<< "$pair"
             runtime="abi-artifacts/$artifact/native-runtime"
             test -d "$runtime/lib"
@@ -147,6 +153,7 @@ jobs:
           ./gradlew --no-daemon :app:assembleDebug :app:compileQaAndroidTestKotlin --stacktrace
 
       - name: Save all five FFmpeg ABI artifacts for 90 days
+        if: always() && steps.source.outputs.run_id != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: directorx-ffmpeg-abi-cache-run-${{ steps.source.outputs.run_id }}
@@ -155,6 +162,7 @@ jobs:
           retention-days: 90
 
       - name: Preserve the assembled FFmpeg promotion and runtime packages
+        if: always() && steps.source.outputs.run_id != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: directorx-ffmpeg-release-runtime-cache-run-${{ steps.source.outputs.run_id }}
