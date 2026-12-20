@@ -20,8 +20,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: directorx-native-media-phase3-device-validation
-  cancel-in-progress: true
+  group: directorx-native-media-phase3-device-validation-${{ github.sha }}
+  cancel-in-progress: false
 
 env:
   ANDROID_HOME: /usr/local/lib/android/sdk
