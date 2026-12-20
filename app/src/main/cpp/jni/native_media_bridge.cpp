@@ -48,7 +48,7 @@ int interruptJob(void* opaque) {
     return state != nullptr && state->cancelled.load(std::memory_order_acquire) ? 1 : 0;
 }
 std::string failureResult(int code) {
-    return "{\\"success\\":false,\\"errorCode\\":" + std::to_string(code) + "}";
+    return "{\"success\":false,\"errorCode\":" + std::to_string(code) + "}";
 }
 std::string probeResult(AVFormatContext* format) {
     const int vi = av_find_best_stream(format, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
@@ -61,10 +61,10 @@ std::string probeResult(AVFormatContext* format) {
     }
     const int64_t duration = format->duration == AV_NOPTS_VALUE ? -1 :
         av_rescale_q(format->duration, AV_TIME_BASE_Q, AVRational{1, 1000});
-    return "{\\"success\\":true,\\"durationMs\\":" + std::to_string(duration) +
-        ",\\"width\\":" + std::to_string(width) + ",\\"height\\":" + std::to_string(height) +
-        ",\\"hasVideo\\":" + (vi >= 0 ? "true" : "false") +
-        ",\\"hasAudio\\":" + (ai >= 0 ? "true" : "false") + "}";
+    return "{\"success\":true,\"durationMs\":" + std::to_string(duration) +
+        ",\"width\":" + std::to_string(width) + ",\"height\":" + std::to_string(height) +
+        ",\"hasVideo\":" + (vi >= 0 ? "true" : "false") +
+        ",\"hasAudio\":" + (ai >= 0 ? "true" : "false") + "}";
 }
 std::string probePath(const std::string& path, const std::shared_ptr<JobState>& job) {
     if (interruptJob(job.get())) return failureResult(AVERROR_EXIT);
@@ -315,7 +315,7 @@ Java_com_directorx_editor_nativeengine_NativeMediaBridge_nativeProbeFile(JNIEnv*
     const std::string result = probePath(path, job);
     return env->NewStringUTF(result.c_str());
 #else
-    return env->NewStringUTF("{\\"success\\":false,\\"errorCode\\":-1}");
+    return env->NewStringUTF("{\"success\":false,\"errorCode\":-1}");
 #endif
 }
 extern "C" JNIEXPORT jstring JNICALL
@@ -330,7 +330,7 @@ Java_com_directorx_editor_nativeengine_NativeMediaBridge_nativeProbeFd(JNIEnv* e
     const std::string result = probeDescriptor(fd, job);
     return env->NewStringUTF(result.c_str());
 #else
-    return env->NewStringUTF("{\\"success\\":false,\\"errorCode\\":-1}");
+    return env->NewStringUTF("{\"success\":false,\"errorCode\":-1}");
 #endif
 }
 
@@ -354,9 +354,9 @@ Java_com_directorx_editor_nativeengine_NativeMediaBridge_nativeStreamCopyTrim(
     env->ReleaseStringUTFChars(java_output, output_chars);
 #if DIRECTORX_FFMPEG_AVAILABLE
     const int status = streamCopyTrim(input_path, output_path, start_ms, end_ms, job);
-    const std::string result = status < 0 ? failureResult(status) : "{\\"success\\":true}";
+    const std::string result = status < 0 ? failureResult(status) : "{\"success\":true}";
     return env->NewStringUTF(result.c_str());
 #else
-    return env->NewStringUTF("{\\"success\\":false,\\"errorCode\\":-1}");
+    return env->NewStringUTF("{\"success\":false,\"errorCode\":-1}");
 #endif
 }
