@@ -413,6 +413,104 @@ class NativeMediaOperations(context: Context) {
         }
     }
 
+    /**
+     * Encode interleaved signed 16-bit little-endian PCM into an AAC/M4A file.
+     * Input is staged only when supplied through SAF; output is committed by
+     * atomic rename after the native muxer has closed and produced data.
+     */
+    suspend fun encodePcm16leToM4a(
+        input: NativeMediaSource,
+        output: File,
+        sampleRateHz: Int,
+        channelCount: Int = 1,
+        bitrate: Int = 128_000,
+        overwrite: Boolean = false,
+    ): File = withContext(Dispatchers.IO) {
+        require(sampleRateHz in 8_000..192_000 && channelCount in 1..8)
+        require(bitrate in 32_000..512_000)
+        val parent = output.absoluteFile.parentFile ?: throw IOException("Output must have a parent directory")
+        if (!parent.exists() && !parent.mkdirs()) throw IOException("Unable to create output directory")
+        if (!parent.isDirectory) throw IOException("Output parent is not a directory")
+        if (output.exists() && !overwrite) throw IOException("Output already exists and overwrite is disabled")
+        val sourceFile = when (input) {
+            is NativeMediaSource.FilePath -> File(input.absolutePath).also {
+                require(it.isAbsolute && it.isFile && it.canRead() && it.length() > 0L) { "PCM input is unavailable" }
+            }
+            is NativeMediaSource.ContentUri -> stageContentUri(input.uri)
+        }
+        if (sourceFile.length() % (channelCount.toLong() * 2L) != 0L) {
+            if (input is NativeMediaSource.ContentUri) sourceFile.delete()
+            throw IllegalArgumentException("PCM16LE input length must contain complete interleaved samples")
+        }
+        if (runCatching { sourceFile.canonicalFile == output.canonicalFile }.getOrDefault(true)) {
+            if (input is NativeMediaSource.ContentUri) sourceFile.delete()
+            throw IllegalArgumentException("Input and output must be different files")
+        }
+        val id = NativeMediaBridge.nativeCreateJob()
+        val temp = File(parent, ".${output.nameWithoutExtension}.aac-$id.m4a")
+        try {
+            val finished = CompletableDeferred<Unit>()
+            val dispatched = AtomicBoolean(false)
+            val response = try {
+                runNativePcmM4a(id, sourceFile.absolutePath, temp.absolutePath, sampleRateHz, channelCount, bitrate, finished, dispatched)
+            } catch (cancelled: CancellationException) {
+                if (dispatched.get()) withContext(NonCancellable) { finished.await() }
+                throw cancelled
+            }
+            val result = JSONObject(response)
+            if (!result.optBoolean("success", false)) {
+                val code = result.optInt("errorCode", -1)
+                throw NativeMediaException(NativeMediaFailure("PCM_M4A_ENCODING_FAILED", "Native PCM16LE-to-M4A encoding failed (FFmpeg error $code).", true))
+            }
+            if (!temp.isFile || temp.length() <= 0L) throw IOException("Native AAC encoder produced an empty M4A file")
+            if (overwrite) Os.rename(temp.absolutePath, output.absolutePath)
+            else {
+                Os.link(temp.absolutePath, output.absolutePath)
+                temp.delete()
+            }
+            output
+        } finally {
+            temp.delete()
+            if (input is NativeMediaSource.ContentUri) sourceFile.delete()
+            runCatching { NativeMediaBridge.nativeReleaseJob(id) }
+        }
+    }
+
+    private suspend fun runNativePcmM4a(
+        jobId: Long,
+        inputPath: String,
+        outputPath: String,
+        sampleRateHz: Int,
+        channelCount: Int,
+        bitrate: Int,
+        nativeFinished: CompletableDeferred<Unit>,
+        workerDispatched: AtomicBoolean,
+    ): String = suspendCancellableCoroutine { continuation ->
+        val cancellationSent = AtomicBoolean(false)
+        continuation.invokeOnCancellation {
+            if (cancellationSent.compareAndSet(false, true)) runCatching { NativeMediaBridge.nativeCancelJob(jobId) }
+        }
+        try {
+            workerDispatched.set(true)
+            Dispatchers.IO.dispatch(continuation.context) {
+                try {
+                    if (!continuation.isActive) return@dispatch
+                    val response = NativeMediaBridge.encodePcm16leToM4a(
+                        jobId, inputPath, outputPath, sampleRateHz, channelCount, bitrate
+                    )
+                    if (continuation.isActive) continuation.resume(response)
+                } catch (error: Throwable) {
+                    if (continuation.isActive) continuation.resumeWithException(error)
+                } finally {
+                    nativeFinished.complete(Unit)
+                }
+            }
+        } catch (error: Throwable) {
+            nativeFinished.complete(Unit)
+            throw error
+        }
+    }
+
     suspend fun transcodeVideo(
         input: NativeMediaSource,
         output: File,
