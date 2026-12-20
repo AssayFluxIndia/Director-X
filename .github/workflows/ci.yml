@@ -56,11 +56,11 @@ jobs:
       - name: Verify Gradle wrapper
         run: ./gradlew --version
 
-      - name: Compile native and Android debug variants
-        run: ./gradlew --no-daemon :app:assembleDebug
+      - name: Compile native and Android QA variants
+        run: ./gradlew --no-daemon :app:assembleQa
 
       - name: Run JVM unit tests
-        run: ./gradlew --no-daemon :app:testDebugUnitTest
+        run: ./gradlew --no-daemon :app:testQaUnitTest
 
       - name: Run Android lint
-        run: ./gradlew --no-daemon :app:lintDebug
+        run: ./gradlew --no-daemon :app:lintQa
