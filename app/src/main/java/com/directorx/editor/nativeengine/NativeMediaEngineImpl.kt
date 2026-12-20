@@ -39,6 +39,25 @@ class NativeMediaEngineImpl(
                     }
                     task
                 }
+                NativeMediaOperation.CONCATENATE -> {
+                    if (request.sources.size < 2) throw invalidRequest("Concatenation requires at least two sources.")
+                    val destination = request.destination as? NativeMediaDestination.FilePath
+                        ?: throw invalidRequest("Concatenation requires a file-path destination.")
+                    val output = File(destination.absolutePath)
+                    if (output.exists() && !request.options.overwrite) {
+                        throw invalidRequest("Destination already exists; set overwrite=true to replace it.")
+                    }
+                    val task: suspend () -> NativeMediaResult = {
+                        NativeMediaOperations(appContext).concatenate(
+                            inputs = request.sources,
+                            output = output,
+                            overwrite = request.options.overwrite,
+                        )
+                        executeNativeProbe(appContext, NativeMediaSource.FilePath(output.absolutePath), id)
+                            .copy(output = destination)
+                    }
+                    task
+                }
                 NativeMediaOperation.EXTRACT_SUBTITLES -> {
                     requireSources(request, 1)
                     val destination = request.destination as? NativeMediaDestination.FilePath
