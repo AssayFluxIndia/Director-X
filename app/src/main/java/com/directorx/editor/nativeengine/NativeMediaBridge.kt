@@ -13,8 +13,15 @@ internal object NativeMediaBridge {
     external fun nativeProbeFile(jobId: Long, absolutePath: String): String
     external fun nativeProbeFd(jobId: Long, fileDescriptor: Int): String
     external fun nativeStreamCopyTrim(jobId: Long, inputPath: String, outputPath: String, startMs: Long, endMs: Long): String
+    external fun nativeExtractSubtitleTrack(jobId: Long, inputPath: String, outputPath: String, streamIndex: Int): String
 
     fun diagnostics(): String = nativeBuildInfo()
+
+    fun extractSubtitleTrack(jobId: Long, inputPath: String, outputPath: String, streamIndex: Int = -1): String {
+        require(inputPath.isNotBlank() && outputPath.isNotBlank())
+        require(streamIndex >= -1)
+        return nativeExtractSubtitleTrack(jobId, inputPath, outputPath, streamIndex)
+    }
 
     fun isFfmpegLinked(): Boolean = diagnostics().contains("ffmpeg=c-api-linked")
 
