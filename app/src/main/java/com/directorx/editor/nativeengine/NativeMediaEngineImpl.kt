@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * Only operations with a native implementation and a defined Android I/O
  * policy are admitted here. Unsupported enum values fail closed; no implicit
- * FFmpegKit fallback is hidden behind this API.
+ * hidden legacy-engine fallback is permitted behind this API.
  */
 class NativeMediaEngineImpl(
     context: Context,
