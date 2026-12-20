@@ -128,7 +128,11 @@ pub extern "C" fn dx_runtime_abi_version() -> u32 {
     ABI_VERSION
 }
 
-/// request must point to request_len readable bytes; out_handle must be writable.
+/// Creates a job from a bounded UTF-8 JSON request.
+///
+/// # Safety
+/// `request` must point to `request_len` readable bytes for the duration of
+/// this call, and `out_handle` must point to writable storage for one u64.
 #[no_mangle]
 pub unsafe extern "C" fn dx_job_create(
     request: *const u8,
@@ -155,7 +159,11 @@ pub unsafe extern "C" fn dx_job_create(
     .unwrap_or(DxStatus::Internal as u32)
 }
 
-/// out_event must point to writable storage for one DxJobEvent.
+/// Copies the current job event into caller-owned storage.
+///
+/// # Safety
+/// `out_event` must point to writable, properly aligned storage for one
+/// `DxJobEvent` for the duration of this call.
 #[no_mangle]
 pub unsafe extern "C" fn dx_job_poll(handle: u64, out_event: *mut DxJobEvent) -> u32 {
     if handle == 0 || out_event.is_null() {
