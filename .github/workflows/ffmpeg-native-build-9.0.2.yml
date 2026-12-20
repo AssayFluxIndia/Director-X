@@ -233,7 +233,12 @@ jobs:
           export ANDROID_SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           sdkmanager_path="$(find "$ANDROID_SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
           test -n "$sdkmanager_path"
+          # sdkmanager exits after accepting licenses; `yes` then receives SIGPIPE.
+          # Keep pipefail disabled for this pipeline so that SIGPIPE from `yes`
+          # does not abort the job when sdkmanager itself succeeds.
+          set +o pipefail
           yes | "$sdkmanager_path" --licenses >/dev/null
+          set -o pipefail
           "$sdkmanager_path" --install "ndk;27.3.13750724" "cmake;3.22.1"
           test -f "$ANDROID_SDK_ROOT/ndk/27.3.13750724/build/cmake/android.toolchain.cmake"
 
