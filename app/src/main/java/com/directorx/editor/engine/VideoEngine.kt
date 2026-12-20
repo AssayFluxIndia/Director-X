@@ -1439,8 +1439,8 @@ class VideoEngine @Inject constructor(
             AppLog.d(TAG, "Mixed export skipped: overlays or tracked objects require whole-timeline Transformer")
             return false
         }
-        if (!ffmpegEngine.isAvailable()) {
-            AppLog.d(TAG, "Mixed export skipped: FFmpeg concat unavailable")
+        if (!NativeMediaBridge.isFfmpegLinked()) {
+            AppLog.d(TAG, "Mixed export skipped: native concat runtime unavailable")
             return false
         }
 
@@ -1621,13 +1621,16 @@ class VideoEngine @Inject constructor(
             )
             activeExportOutputFile = outputFile
             val concatOk = runWhileExporting(_exportState, stopped = { ensureExportActive("mixed concat") }) {
-                ffmpegEngine.concat(
-                    inputFiles = concatInputs,
-                    outputFile = outputFile,
-                    onProgress = { progress ->
-                        publishMixedProgress(completedWeight, concatWeight, progress)
-                    }
-                )
+                ensureExportActive("mixed concat")
+                val result = runCatching {
+                    NativeMediaOperations(context).concatenate(
+                        inputs = concatInputs.map { NativeMediaSource.FilePath(it.absolutePath) },
+                        output = outputFile,
+                        overwrite = true,
+                    )
+                }.isSuccess
+                if (result) publishMixedProgress(completedWeight, concatWeight, 1f)
+                result
             }
             if (!concatOk) {
                 throw IllegalStateException("Mixed FFmpeg concat failed")
