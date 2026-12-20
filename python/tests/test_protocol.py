@@ -47,6 +47,14 @@ class ProtocolTests(unittest.TestCase):
         with self.assertRaises(ProtocolError):
             validate_request(invalid)
 
+    def test_rejects_boolean_version_and_unknown_request_fields(self):
+        for invalid in (
+            dict(self.request, protocol_version=True),
+            dict(self.request, executable="do-not-run"),
+        ):
+            with self.assertRaises(ProtocolError):
+                validate_request(invalid)
+
     def test_accepts_bounded_edit_proposal(self):
         proposal = {
             "protocol_version": 1,
@@ -69,6 +77,8 @@ class ProtocolTests(unittest.TestCase):
             {"kind": "move", "clip_id": "other",
              "timeline_start_ms": 0, "duration_ms": 1_000},
             {"kind": "shell", "clip_id": "clip-a", "command": "rm -rf"},
+            {"kind": "move", "clip_id": "clip-a",
+             "timeline_start_ms": 0, "duration_ms": 1_000, "command": "exec"},
         ):
             proposal = {"protocol_version": 1, "request_id": "req-1",
                         "operations": [operation]}
