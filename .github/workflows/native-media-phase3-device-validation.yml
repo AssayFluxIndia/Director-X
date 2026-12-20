@@ -7,10 +7,13 @@ on:
         description: "Successful FFmpeg ABI/AAR build run ID"
         required: true
         default: "50563391613"
-  workflow_run:
-    workflows: ["DIRECTOR X JNI C++ VALIDATION"]
-    types: [completed]
+  push:
     branches: [Alpha]
+    paths:
+      - "app/src/main/java/com/directorx/editor/nativeengine/**"
+      - "app/src/main/cpp/**"
+      - "app/src/androidTest/java/com/directorx/editor/nativeengine/**"
+      - ".github/workflows/native-media-phase3-device-validation.yml"
 
 permissions:
   actions: read
@@ -27,9 +30,6 @@ env:
 jobs:
   native-media-device-tests:
     name: Native FFmpeg runtime tests on Android API 35
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -40,12 +40,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [[ "${GITHUB_EVENT_NAME}" == "workflow_run" ]]; then
-            source_sha="${{ github.event.workflow_run.head_sha }}"
-            source_run_id="50563391613"
-          else
-            source_sha="${GITHUB_SHA}"
+          source_sha="${GITHUB_SHA}"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
             source_run_id="${{ inputs.source_run_id }}"
+          else
+            source_run_id="50563391613"
           fi
           test -n "$source_sha"
           test -n "$source_run_id"
