@@ -133,17 +133,15 @@ jobs:
           import re
           import subprocess
           import sys
-          output = subprocess.check_output(["readelf", "-l", sys.argv[1]], text=True)
-          alignments = [
-              int(match.group(1), 16)
-              for line in output.splitlines()
-              if "LOAD" in line
-              for match in [re.search(r"(0x[0-9a-fA-F]+)\s*$", line)]
-              if match
-          ]
-          if not alignments or min(alignments) < 16384:
+          output = subprocess.check_output(["readelf", "-lW", sys.argv[1]], text=True)
+          alignments = []
+          for line in output.splitlines():
+              fields = line.split()
+              if fields and fields[0] == "LOAD":
+                  alignments.append(int(fields[-1], 16))
+          if len(alignments) < 2 or min(alignments) < 16384:
               raise SystemExit(f"16 KB LOAD alignment check failed: {alignments}")
-          print(f"LOAD segment alignments: {alignments}")
+          print(f"All LOAD segment alignments are at least 16 KB: {alignments}")
           PY
             mkdir -p "jni-validation-output/$abi"
             cp "$library" "jni-validation-output/$abi/"
