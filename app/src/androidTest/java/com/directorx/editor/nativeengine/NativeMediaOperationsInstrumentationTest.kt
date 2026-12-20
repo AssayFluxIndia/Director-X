@@ -172,4 +172,32 @@ class NativeMediaOperationsInstrumentationTest {
         }
     }
 
+    @Test fun trimDoesNotReplaceExistingDestinationWhenOverwriteIsDisabled() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val source = File(context.cacheDir, "no-overwrite-source-" + System.nanoTime() + ".mp4")
+        val output = File(context.cacheDir, "no-overwrite-destination-" + System.nanoTime() + ".mp4")
+        instrumentation.context.assets.open("trim-boundary.mp4").use { input ->
+            source.outputStream().use(input::copyTo)
+        }
+        val original = "preserve-this-destination".toByteArray()
+        output.writeBytes(original)
+        try {
+            try {
+                NativeMediaOperations(context).streamCopyTrim(
+                    NativeMediaSource.FilePath(source.absolutePath),
+                    250L,
+                    750L,
+                    output,
+                    overwrite = false,
+                )
+                throw AssertionError("Existing output must not be replaced")
+            } catch (_: java.io.IOException) {
+            }
+            assertEquals(original.toList(), output.readBytes().toList())
+        } finally {
+            source.delete()
+            output.delete()
+        }
+    }
+
 }
