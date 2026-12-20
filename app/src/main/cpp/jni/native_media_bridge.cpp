@@ -2,6 +2,7 @@
 #include <atomic>
 #include <cerrno>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -13,22 +14,33 @@
 #include <sys/stat.h>
 extern "C" {
 #include <libavformat/avformat.h>
-#include <libavutil/error.h>
 }
 #endif
 
 namespace {
 struct JobState { std::atomic<bool> cancelled{false}; };
 std::mutex g_jobs_mutex;
-std::unordered_map<jlong, JobState*> g_jobs;
+std::unordered_map<jlong, std::shared_ptr<JobState>> g_jobs;
 std::atomic<jlong> g_next_job_id{1};
 
 void throwIllegalArgument(JNIEnv* env, const char* message) {
     jclass cls = env->FindClass("java/lang/IllegalArgumentException");
     if (cls != nullptr) env->ThrowNew(cls, message);
 }
-
+std::shared_ptr<JobState> findJob(JNIEnv* env, jlong id) {
+    std::lock_guard<std::mutex> lock(g_jobs_mutex);
+    const auto it = g_jobs.find(id);
+    if (it == g_jobs.end()) {
+        throwIllegalArgument(env, "Unknown native media job");
+        return {};
+    }
+    return it->second;
+}
 #if DIRECTORX_FFMPEG_AVAILABLE
+int interruptJob(void* opaque) {
+    const auto* state = static_cast<JobState*>(opaque);
+    return state != nullptr && state->cancelled.load(std::memory_order_acquire) ? 1 : 0;
+}
 std::string failureResult(int code) {
     return "{\\"success\\":false,\\"errorCode\\":" + std::to_string(code) + "}";
 }
@@ -48,26 +60,33 @@ std::string probeResult(AVFormatContext* format) {
         ",\\"hasVideo\\":" + (vi >= 0 ? "true" : "false") +
         ",\\"hasAudio\\":" + (ai >= 0 ? "true" : "false") + "}";
 }
-std::string probePath(const std::string& path) {
-    AVFormatContext* format = nullptr;
+std::string probePath(const std::string& path, const std::shared_ptr<JobState>& job) {
+    if (interruptJob(job.get())) return failureResult(AVERROR_EXIT);
+    AVFormatContext* format = avformat_alloc_context();
+    if (format == nullptr) return failureResult(AVERROR(ENOMEM));
+    format->interrupt_callback.callback = interruptJob;
+    format->interrupt_callback.opaque = job.get();
     int status = avformat_open_input(&format, path.c_str(), nullptr, nullptr);
-    if (status < 0) return failureResult(status);
-    status = avformat_find_stream_info(format, nullptr);
-    if (status < 0) {
-        avformat_close_input(&format);
-        return failureResult(status);
-    }
-    const std::string result = probeResult(format);
-    avformat_close_input(&format);
+    if (status >= 0) status = avformat_find_stream_info(format, nullptr);
+    const std::string result = status < 0 ? failureResult(status) : probeResult(format);
+    if (format != nullptr) avformat_close_input(&format);
     return result;
 }
-
-struct DescriptorIo { int fd; int64_t length; int64_t position; };
+struct DescriptorIo {
+    int fd;
+    int64_t length;
+    int64_t position;
+    JobState* job;
+};
 int readDescriptor(void* opaque, uint8_t* buffer, int buffer_size) {
     auto* io = static_cast<DescriptorIo*>(opaque);
+    if (interruptJob(io->job)) return AVERROR_EXIT;
     if (buffer_size <= 0) return AVERROR(EINVAL);
-    const ssize_t count = pread(io->fd, buffer, static_cast<size_t>(buffer_size),
-                                static_cast<off_t>(io->position));
+    ssize_t count;
+    do {
+        count = pread(io->fd, buffer, static_cast<size_t>(buffer_size),
+                      static_cast<off_t>(io->position));
+    } while (count < 0 && errno == EINTR && !interruptJob(io->job));
     if (count == 0) return AVERROR_EOF;
     if (count < 0) return AVERROR(errno);
     io->position += count;
@@ -75,6 +94,7 @@ int readDescriptor(void* opaque, uint8_t* buffer, int buffer_size) {
 }
 int64_t seekDescriptor(void* opaque, int64_t offset, int whence) {
     auto* io = static_cast<DescriptorIo*>(opaque);
+    if (interruptJob(io->job)) return AVERROR_EXIT;
     if (whence == AVSEEK_SIZE) return io->length;
     const int origin = whence & ~AVSEEK_FORCE;
     int64_t next = 0;
@@ -86,7 +106,8 @@ int64_t seekDescriptor(void* opaque, int64_t offset, int whence) {
     io->position = next;
     return next;
 }
-std::string probeDescriptor(int borrowed_fd) {
+std::string probeDescriptor(int borrowed_fd, const std::shared_ptr<JobState>& job) {
+    if (interruptJob(job.get())) return failureResult(AVERROR_EXIT);
     const int owned_fd = dup(borrowed_fd);
     if (owned_fd < 0) return failureResult(AVERROR(errno));
     struct stat metadata {};
@@ -94,7 +115,7 @@ std::string probeDescriptor(int borrowed_fd) {
         close(owned_fd);
         return failureResult(AVERROR(ESPIPE));
     }
-    DescriptorIo io{owned_fd, static_cast<int64_t>(metadata.st_size), 0};
+    DescriptorIo io{owned_fd, static_cast<int64_t>(metadata.st_size), 0, job.get()};
     constexpr int kBufferSize = 32 * 1024;
     auto* buffer = static_cast<unsigned char*>(av_malloc(kBufferSize));
     if (buffer == nullptr) {
@@ -116,6 +137,8 @@ std::string probeDescriptor(int borrowed_fd) {
     }
     format->pb = avio;
     format->flags |= AVFMT_FLAG_CUSTOM_IO;
+    format->interrupt_callback.callback = interruptJob;
+    format->interrupt_callback.opaque = job.get();
     int status = avformat_open_input(&format, nullptr, nullptr, nullptr);
     if (status >= 0) status = avformat_find_stream_info(format, nullptr);
     const std::string result = status < 0 ? failureResult(status) : probeResult(format);
@@ -130,28 +153,24 @@ std::string probeDescriptor(int borrowed_fd) {
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_directorx_editor_nativeengine_NativeMediaBridge_nativeBuildInfo(JNIEnv* env, jobject) {
 #if DIRECTORX_FFMPEG_AVAILABLE
-    return env->NewStringUTF("DirectorXNativeMedia/0.3.1;phase=3;jni=ready;ffmpeg=c-api-linked;saf=fd-avio");
+    return env->NewStringUTF("DirectorXNativeMedia/0.3.2;phase=3;jni=ready;ffmpeg=c-api-linked;saf=fd-avio;cancel=interrupt");
 #else
-    return env->NewStringUTF("DirectorXNativeMedia/0.3.1;phase=3;jni=ready;ffmpeg=runtime-not-installed");
+    return env->NewStringUTF("DirectorXNativeMedia/0.3.2;phase=3;jni=ready;ffmpeg=runtime-not-installed");
 #endif
 }
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_directorx_editor_nativeengine_NativeMediaBridge_nativeCreateJob(JNIEnv*, jobject) {
     const jlong id = g_next_job_id.fetch_add(1, std::memory_order_relaxed);
-    auto* state = new JobState();
+    auto state = std::make_shared<JobState>();
     std::lock_guard<std::mutex> lock(g_jobs_mutex);
-    g_jobs.emplace(id, state);
+    g_jobs.emplace(id, std::move(state));
     return id;
 }
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_directorx_editor_nativeengine_NativeMediaBridge_nativeCancelJob(JNIEnv* env, jobject, jlong id) {
-    std::lock_guard<std::mutex> lock(g_jobs_mutex);
-    const auto it = g_jobs.find(id);
-    if (it == g_jobs.end()) {
-        throwIllegalArgument(env, "Unknown native media job");
-        return JNI_FALSE;
-    }
-    it->second->cancelled.store(true, std::memory_order_release);
+    auto state = findJob(env, id);
+    if (!state) return JNI_FALSE;
+    state->cancelled.store(true, std::memory_order_release);
     return JNI_TRUE;
 }
 extern "C" JNIEXPORT jboolean JNICALL
@@ -162,35 +181,38 @@ Java_com_directorx_editor_nativeengine_NativeMediaBridge_nativeReleaseJob(JNIEnv
         throwIllegalArgument(env, "Unknown native media job");
         return JNI_FALSE;
     }
-    delete it->second;
     g_jobs.erase(it);
     return JNI_TRUE;
 }
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_directorx_editor_nativeengine_NativeMediaBridge_nativeProbeFile(JNIEnv* env, jobject, jstring java_path) {
+Java_com_directorx_editor_nativeengine_NativeMediaBridge_nativeProbeFile(JNIEnv* env, jobject, jlong job_id, jstring java_path) {
     if (java_path == nullptr) {
         throwIllegalArgument(env, "Media path must not be null");
         return nullptr;
     }
+    auto job = findJob(env, job_id);
+    if (!job) return nullptr;
     const char* chars = env->GetStringUTFChars(java_path, nullptr);
     if (chars == nullptr) return nullptr;
     const std::string path(chars);
     env->ReleaseStringUTFChars(java_path, chars);
 #if DIRECTORX_FFMPEG_AVAILABLE
-    const std::string result = probePath(path);
+    const std::string result = probePath(path, job);
     return env->NewStringUTF(result.c_str());
 #else
     return env->NewStringUTF("{\\"success\\":false,\\"errorCode\\":-1}");
 #endif
 }
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_directorx_editor_nativeengine_NativeMediaBridge_nativeProbeFd(JNIEnv* env, jobject, jint fd) {
+Java_com_directorx_editor_nativeengine_NativeMediaBridge_nativeProbeFd(JNIEnv* env, jobject, jlong job_id, jint fd) {
     if (fd < 0) {
         throwIllegalArgument(env, "Input descriptor must be valid");
         return nullptr;
     }
+    auto job = findJob(env, job_id);
+    if (!job) return nullptr;
 #if DIRECTORX_FFMPEG_AVAILABLE
-    const std::string result = probeDescriptor(fd);
+    const std::string result = probeDescriptor(fd, job);
     return env->NewStringUTF(result.c_str());
 #else
     return env->NewStringUTF("{\\"success\\":false,\\"errorCode\\":-1}");

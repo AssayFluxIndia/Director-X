@@ -1,22 +1,25 @@
 # Phase 3 native operations — implementation status
 
-## Delivered in this vertical slice
+## Implemented native vertical slice
 
-- Native FFmpeg C-library linkage is enabled when all six pinned runtime libraries and configured headers are installed for the active ABI.
-- JNI media probing uses libavformat and returns structured media metadata.
-- SAF document probing opens a ParcelFileDescriptor in Kotlin and passes its descriptor to native code. Native duplicates the descriptor and never closes Kotlin's original descriptor.
-- Native custom AVIO uses pread and explicit seek/size callbacks. It accepts regular seekable files only; pipe-like or non-seekable providers fail explicitly rather than being treated as paths.
-- The Kotlin NativeMediaProbe adapter runs on Dispatchers.IO and maps the response to NativeMediaResult.
-- Existing editing operations remain on FFmpegKit until each native replacement has behavioral parity.
+- CMake imports the six pinned FFmpeg C libraries when the per-ABI runtime and headers are installed.
+- libavformat probing supports app-accessible file paths and SAF document descriptors.
+- SAF input uses ParcelFileDescriptor plus native dup() and custom AVIO read/seek/size callbacks. Kotlin retains ownership of its original descriptor.
+- Native job handles use shared ownership so release cannot invalidate an in-flight probe.
+- Cancellation reaches libavformat through AVIO read checks and AVFormatContext interrupt callbacks.
+- NativeMediaEngineImpl exposes the typed application contract for PROBE, runs work off the main thread, and releases native handles deterministically.
+- Unsupported operations fail closed with UNSUPPORTED_OPERATION; they are not silently sent to FFmpegKit through the native interface.
+- Existing feature consumers continue to use the known-good FFmpegKit implementation until each operation passes parity.
 
-## Not yet delivered
+## Not yet complete
 
-The current native job registry is lifecycle scaffolding, not an asynchronous execution scheduler. Progress callbacks, cancellation of in-flight demux/decode, output descriptors, non-seekable SAF staging, and the 12 media transformations beyond probing remain outstanding. Existing FFmpegEngine consumers have not been migrated. FFmpegKit is intentionally retained.
+The native engine currently implements PROBE only. It does not yet implement proxy creation, reverse, frame-rate normalization, WAV/PCM extraction, PCM-to-M4A encoding, subtitle burn/extraction, loudness normalization, stream-copy trim, concatenation, or image-sequence encoding. Progress events are not emitted for the probe operation. Non-seekable SAF providers are rejected rather than staged. No editing consumer has been migrated, and FFmpegKit remains packaged.
 
-## Release gates
+## Validation gates
 
-- Complete and verify the five-variant Phase 2 runtime workflow.
-- Build against actual FFmpeg headers and shared objects for all packaged ABIs.
-- Run Android instrumentation on API 26+ and a 16 KB page-size device/emulator.
-- Add per-operation golden/parity tests before migrating each Kotlin consumer.
-- Restore or reconstruct source-offer and license notices deleted during the earlier documentation cleanup; verify the exact LGPL profile, external components and corresponding source before production release.
+- Complete all five Phase 2 ABI builds and publish the standalone C runtime.
+- Compile the JNI library against the actual packaged FFmpeg headers and libraries in CI.
+- Run the Android instrumentation suite and verify descriptor probing/cancellation on a device.
+- Implement each transformation with operation-specific tests and golden parity against the existing FFmpegEngine.
+- Migrate Kotlin consumers one operation at a time; remove FFmpegKit only after every dependency has parity coverage.
+- Restore/reconstruct the source-offer and license notices deleted during the earlier documentation cleanup and verify the exact native dependency/license inventory before release.
