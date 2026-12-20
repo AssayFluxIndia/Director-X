@@ -39,6 +39,27 @@ class NativeMediaEngineImpl(
                     }
                     task
                 }
+                NativeMediaOperation.EXTRACT_AUDIO_PCM_S16LE -> {
+                    requireSources(request, 1)
+                    val destination = request.destination as? NativeMediaDestination.FilePath
+                        ?: throw invalidRequest("PCM16LE extraction requires a file-path destination.")
+                    val output = File(destination.absolutePath)
+                    if (output.exists() && !request.options.overwrite) {
+                        throw invalidRequest("Destination already exists; set overwrite=true to replace it.")
+                    }
+                    val source = request.sources.single()
+                    val task: suspend () -> NativeMediaResult = {
+                        NativeMediaOperations(appContext).extractAudioPcm16le(
+                            input = source,
+                            output = output,
+                            sampleRateHz = request.options.sampleRateHz ?: 16_000,
+                            channelCount = request.options.channelCount ?: 1,
+                            overwrite = request.options.overwrite,
+                        )
+                        NativeMediaResult(destination, null, null, null, false, true)
+                    }
+                    task
+                }
                 NativeMediaOperation.EXTRACT_AUDIO_WAV -> {
                     requireSources(request, 1)
                     val destination = request.destination as? NativeMediaDestination.FilePath
