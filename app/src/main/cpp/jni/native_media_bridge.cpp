@@ -9,6 +9,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <vector>
 #include <unistd.h>
 #ifndef DIRECTORX_FFMPEG_AVAILABLE
 #define DIRECTORX_FFMPEG_AVAILABLE 0
@@ -156,13 +157,15 @@ int streamCopyTrim(const std::string& input_path, const std::string& output_path
                    int64_t start_ms, int64_t end_ms,
                    const std::shared_ptr<JobState>& job) {
     if (start_ms < 0 || end_ms <= start_ms) return AVERROR(EINVAL);
-    AVFormatContext* input = nullptr;
+    AVFormatContext* input = avformat_alloc_context();
     AVFormatContext* output = nullptr;
     AVPacket* packet = nullptr;
-    int status = avformat_open_input(&input, input_path.c_str(), nullptr, nullptr);
-    if (status < 0) return status;
+    std::vector<int> stream_map;
+    if (input == nullptr) return AVERROR(ENOMEM);
     input->interrupt_callback.callback = interruptJob;
     input->interrupt_callback.opaque = job.get();
+    int status = avformat_open_input(&input, input_path.c_str(), nullptr, nullptr);
+    if (status < 0) goto cleanup;
     status = avformat_find_stream_info(input, nullptr);
     if (status < 0) goto cleanup;
     status = avformat_alloc_output_context2(&output, nullptr, nullptr, output_path.c_str());
@@ -173,7 +176,7 @@ int streamCopyTrim(const std::string& input_path, const std::string& output_path
     output->avoid_negative_ts = AVFMT_AVOID_NEG_TS_MAKE_ZERO;
     output->interrupt_callback.callback = interruptJob;
     output->interrupt_callback.opaque = job.get();
-    std::vector<int> stream_map(input->nb_streams, -1);
+    stream_map.assign(input->nb_streams, -1);
     for (unsigned int i = 0; i < input->nb_streams; ++i) {
         AVStream* in_stream = input->streams[i];
         if (in_stream->codecpar->codec_type == AVMEDIA_TYPE_ATTACHMENT ||
