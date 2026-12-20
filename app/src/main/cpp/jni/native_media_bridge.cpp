@@ -806,6 +806,7 @@ int transcodeVideo(const std::string& input_path, const std::string& output_path
     if (status < 0) goto cleanup_transcode;
     {
         int64_t last_pts = AV_NOPTS_VALUE;
+        uint64_t encoded_frames = 0;
         auto drain_encoder = [&]() -> int {
             while (true) {
                 int ret = avcodec_receive_packet(encoder, encoded);
@@ -821,7 +822,9 @@ int transcodeVideo(const std::string& input_path, const std::string& output_path
         auto encode_scaled = [&](AVFrame* frame) -> int {
             int ret = avcodec_send_frame(encoder, frame);
             if (ret < 0) return ret;
-            return drain_encoder();
+            ret = drain_encoder();
+            if (ret >= 0) ++encoded_frames;
+            return ret;
         };
         auto process_decoded = [&]() -> int {
             while (true) {
@@ -903,6 +906,7 @@ int transcodeVideo(const std::string& input_path, const std::string& output_path
             if (status >= 0 || status == AVERROR_EOF) status = drain_encoder();
         }
     }
+    if (status >= 0 && encoded_frames == 0) status = AVERROR_INVALIDDATA;
     if (status >= 0) status = av_write_trailer(output);
 cleanup_transcode:
     if (packet != nullptr) av_packet_free(&packet);
