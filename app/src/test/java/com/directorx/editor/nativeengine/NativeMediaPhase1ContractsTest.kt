@@ -23,6 +23,31 @@ class NativeMediaPhase1ContractsTest {
             ).toNativeMediaRequest().operation)
     }
 
+
+    @Test fun operationSpecificSubtitleRequestPreservesStreamSelection() {
+        val request = NativeMediaOperationRequest.ExtractSubtitles(file, output, streamIndex = 3).toNativeMediaRequest()
+        assertEquals(NativeMediaOperation.EXTRACT_SUBTITLES, request.operation)
+        assertEquals(3, request.options.subtitleStreamIndex)
+    }
+
+    @Test fun executionTimeoutMustStayWithinSupportedBudget() {
+        try {
+            NativeMediaRequest(NativeMediaOperation.PROBE, listOf(file), executionTimeoutMs = 999)
+            fail("sub-second execution budgets must be rejected")
+        } catch (_: IllegalArgumentException) { }
+        try {
+            NativeMediaRequest(NativeMediaOperation.PROBE, listOf(file), executionTimeoutMs = 3_600_001)
+            fail("budgets above one hour must be rejected")
+        } catch (_: IllegalArgumentException) { }
+    }
+
+    @Test fun genericImageSequenceRequestCannotOmitDescriptor() {
+        try {
+            NativeMediaRequest(NativeMediaOperation.ENCODE_IMAGE_SEQUENCE, listOf(file), output)
+            fail("image sequence requires an explicit descriptor")
+        } catch (_: IllegalArgumentException) { }
+    }
+
     @Test fun imageSequenceRequiresStrictlyIncreasingPresentationTimes() {
         try {
             NativeImageSequenceDescriptor(

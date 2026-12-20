@@ -26,12 +26,15 @@ Phase 0 inventory implementation is complete. Phase 0 acceptance remains pending
 - [x] Existing typed request/result/job boundary and JNI job handles.
 - [x] Existing Kotlin SAF input staging for supported operations and atomic file output publication.
 - [x] Add operation-specific request models and explicit image-sequence frame/audio descriptors.
-- [ ] Add JNI methods and native dispatch for the four missing operations.
-- [x] Add execution timeout policy, conservative single-heavy-job admission, job state events and terminal-state race tests.
-- [ ] Add native in-flight progress callbacks; only queued/running/terminal state plus start/completion progress are currently emitted.
-- [ ] Add SAF output publication for destination Content URIs and complete operation-specific error mapping.
-
-Phase 1 now has operation-specific request types, validated image-sequence frame/audio descriptors, a 30-minute default execution timeout (configurable from 1 second to 1 hour), a single-heavy-operation admission gate, explicit lifecycle state transitions and concurrency race tests. The JNI/native implementation remains fail-closed for operations not implemented in Phase 3. Native in-flight progress callbacks and SAF Content URI output publication remain open. Device/emulator instrumentation execution remains unverified on this branch.
+- [x] Validate image-sequence frame order, dimensions, frame rate and optional audio offset/duration.
+- [x] Add bounded execution timeout (30-minute default; configurable from 1 second to 1 hour).
+- [x] Add a conservative single-heavy-operation admission limit per engine instance.
+- [x] Add explicit CREATED/QUEUED/RUNNING/CANCELLING/SUCCEEDED/FAILED/CANCELLED lifecycle states and terminal-state race tests.
+- [x] Preserve subtitle stream selection in the typed request instead of hardcoding the best stream.
+- [ ] Add native in-flight progress callbacks; current events report lifecycle state and start/completion only.
+- [ ] Add SAF Content URI output publication and complete operation-specific error mapping.
+- [ ] Repeat all safety-critical validation in C++ JNI entry points.
+- [ ] Build and run instrumentation tests on Android device/emulator; no local device runner available in this session.
 
 ## Phase 2 — standalone FFmpeg runtime
 
