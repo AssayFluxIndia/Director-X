@@ -270,7 +270,7 @@ class NoiseReductionEngine @Inject constructor(
         var deepFilterNet: DeepFilterNet? = null
         try {
             reportProgress(onProgress, 0.05f)
-            val extracted = runCatching {
+            val extracted = try {
                 NativeMediaOperations(context).extractAudioPcm16le(
                     input = NativeMediaSource.ContentUri(uri),
                     output = sourcePcm,
@@ -278,7 +278,13 @@ class NoiseReductionEngine @Inject constructor(
                     channelCount = 1,
                     overwrite = true,
                 )
-            }.isSuccess
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                AppLog.w(TAG, "Native PCM extraction failed: ${error.message}")
+                false
+            }
             reportProgress(onProgress, 0.15f)
             if (!extracted) {
                 throw IllegalStateException("Could not decode source audio to 48 kHz PCM")
