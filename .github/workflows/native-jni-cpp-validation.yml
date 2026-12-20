@@ -120,13 +120,15 @@ jobs:
               -DANDROID_ABI="$abi" \
               -DANDROID_PLATFORM=android-26 \
               -DANDROID_STL=c++_shared \
-              -DCMAKE_BUILD_TYPE=Release
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_SHARED_LINKER_FLAGS="-Wl,--no-undefined"
             cmake --build "$build_dir" --target directorx_media --parallel 2
 
             library="$build_dir/libdirectorx_media.so"
             test -s "$library"
-            readelf -d "$library" | grep -F 'libavformat.so'
-            readelf -d "$library" | grep -F 'libavcodec.so'
+            readelf -d "$library" | tee "$RUNNER_TEMP/directorx-jni-$abi-dynamic.txt"
+            grep -E 'NEEDED.*libavformat' "$RUNNER_TEMP/directorx-jni-$abi-dynamic.txt"
+            grep -E 'NEEDED.*libavcodec' "$RUNNER_TEMP/directorx-jni-$abi-dynamic.txt"
             python3 - "$library" <<'PY'
           import re
           import subprocess
