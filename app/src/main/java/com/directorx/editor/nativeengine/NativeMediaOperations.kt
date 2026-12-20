@@ -193,6 +193,89 @@ class NativeMediaOperations(context: Context) {
         }
     }
 
+    suspend fun concatenate(
+        inputs: List<NativeMediaSource>,
+        output: File,
+        overwrite: Boolean = false,
+    ): File = withContext(Dispatchers.IO) {
+        require(inputs.size >= 2) { "Concatenation requires at least two source files" }
+        val parent = output.absoluteFile.parentFile ?: throw IOException("Output must have a parent directory")
+        if (!parent.exists() && !parent.mkdirs()) throw IOException("Unable to create output directory")
+        if (!parent.isDirectory) throw IOException("Output parent is not a directory")
+        if (output.exists() && !overwrite) throw IOException("Output already exists and overwrite is disabled")
+        val staged = mutableListOf<File>()
+        val id = NativeMediaBridge.nativeCreateJob()
+        val temp = File(parent, ".${output.nameWithoutExtension}.concat-$id.${output.extension.ifBlank { "mp4" }}")
+        try {
+            for (source in inputs) {
+                val file = when (source) {
+                    is NativeMediaSource.FilePath -> File(source.absolutePath).also {
+                        require(it.isAbsolute && it.isFile && it.canRead()) { "A concatenation source is unavailable" }
+                    }
+                    is NativeMediaSource.ContentUri -> stageContentUri(source.uri).also(staged::add)
+                }
+                if (runCatching { file.canonicalFile == output.canonicalFile }.getOrDefault(true)) {
+                    throw IllegalArgumentException("An input cannot also be the output file")
+                }
+                if (source is NativeMediaSource.FilePath) staged.add(file)
+            }
+            val finished = CompletableDeferred<Unit>()
+            val dispatched = AtomicBoolean(false)
+            val response = try {
+                runNativeConcatenate(id, staged.filter { it.isFile }.map { it.absolutePath }.toTypedArray(), temp.absolutePath, finished, dispatched)
+            } catch (cancelled: CancellationException) {
+                if (dispatched.get()) withContext(NonCancellable) { finished.await() }
+                throw cancelled
+            }
+            val result = JSONObject(response)
+            if (!result.optBoolean("success", false)) {
+                val code = result.optInt("errorCode", -1)
+                throw NativeMediaException(NativeMediaFailure("CONCATENATION_FAILED", "Native concatenation failed (FFmpeg error $code). Inputs must have matching stream layouts and codec parameters.", true))
+            }
+            if (!temp.isFile || temp.length() <= 0L) throw IOException("Native concatenation produced an empty output")
+            if (overwrite) Os.rename(temp.absolutePath, output.absolutePath)
+            else {
+                Os.link(temp.absolutePath, output.absolutePath)
+                temp.delete()
+            }
+            output
+        } finally {
+            temp.delete()
+            staged.filter { file -> inputs.any { it is NativeMediaSource.ContentUri } && file.name.startsWith("directorx-native-input-") }.forEach(File::delete)
+            runCatching { NativeMediaBridge.nativeReleaseJob(id) }
+        }
+    }
+
+    private suspend fun runNativeConcatenate(
+        jobId: Long,
+        inputPaths: Array<String>,
+        outputPath: String,
+        nativeFinished: CompletableDeferred<Unit>,
+        workerDispatched: AtomicBoolean,
+    ): String = suspendCancellableCoroutine { continuation ->
+        val cancellationSent = AtomicBoolean(false)
+        continuation.invokeOnCancellation {
+            if (cancellationSent.compareAndSet(false, true)) runCatching { NativeMediaBridge.nativeCancelJob(jobId) }
+        }
+        try {
+            workerDispatched.set(true)
+            Dispatchers.IO.dispatch(continuation.context) {
+                try {
+                    if (!continuation.isActive) return@dispatch
+                    val response = NativeMediaBridge.concatenate(jobId, inputPaths, outputPath)
+                    if (continuation.isActive) continuation.resume(response)
+                } catch (error: Throwable) {
+                    if (continuation.isActive) continuation.resumeWithException(error)
+                } finally {
+                    nativeFinished.complete(Unit)
+                }
+            }
+        } catch (error: Throwable) {
+            nativeFinished.complete(Unit)
+            throw error
+        }
+    }
+
     private suspend fun stageContentUri(uri: Uri): File = withContext(Dispatchers.IO) {
         val staged = File.createTempFile("directorx-native-input-", ".media", appContext.cacheDir)
         try {
