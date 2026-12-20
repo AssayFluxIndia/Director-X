@@ -35,7 +35,7 @@ This is an implementation plan based on the repository tree, existing phase docu
 - Room database is already Room-managed SQLite. `ProjectDatabase.kt` is schema version 11 with exported schemas/migrations; AppModule constructs it using Room.databaseBuilder and AndroidSQLiteDriver. Database identity/recovery and migration tests exist.
 
 ### CI evidence at audit time
-- Alpha commit a891414 corrected QA Gradle task names. QA assemble completed successfully; JVM unit tests were still running and lint had not run at inspection. The full workflow was therefore not yet accepted.
+- Alpha commit a891414 corrected QA Gradle task names. In workflow run [50589069835](https://github.com/AssayFluxIndia/Director-X/actions/runs/50589069835), QA assemble completed successfully, but `:app:testQaUnitTest` failed: 42 of 2,009 tests failed. Android lint was skipped. The CI task-name correction fixed task discovery, not the failing tests; the full workflow is not accepted.
 - Phase 4 commit a165905 failed at `cargo fmt --all -- --check`. Clippy and Rust tests were skipped. The observed failure is formatting; it is not evidence that Rust compilation, lint or tests pass.
 - Android QA assemble does not prove all FFmpeg ABIs were built, packaged, loaded and exercised.
 
