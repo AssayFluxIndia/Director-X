@@ -28,6 +28,15 @@ class NativeMediaEngineImpl(
     private val appContext = context.applicationContext
 
     override suspend fun submit(request: NativeMediaRequest): NativeMediaJob {
+        if (!NativeMediaBridge.isFfmpegLinked()) {
+            throw NativeMediaException(
+                NativeMediaFailure(
+                    code = "NATIVE_RUNTIME_UNAVAILABLE",
+                    message = "The native media runtime is not available on this device.",
+                    recoverable = true,
+                )
+            )
+        }
         val id = NativeMediaBridge.nativeCreateJob()
         try {
             val operation: suspend () -> NativeMediaResult = when (request.operation) {

@@ -5,7 +5,10 @@ import android.net.Uri
 
 /** JNI boundary. Feature code depends on NativeMediaEngine contracts, never this object. */
 internal object NativeMediaBridge {
-    init { System.loadLibrary("directorx_media") }
+    private val libraryLoaded: Boolean = runCatching {
+        System.loadLibrary("directorx_media")
+        true
+    }.getOrDefault(false)
     external fun nativeBuildInfo(): String
     external fun nativeCreateJob(): Long
     external fun nativeCancelJob(jobId: Long): Boolean
@@ -59,7 +62,8 @@ internal object NativeMediaBridge {
         return nativeExtractSubtitleTrack(jobId, inputPath, outputPath, streamIndex)
     }
 
-    fun isFfmpegLinked(): Boolean = diagnostics().contains("ffmpeg=c-api-linked")
+    fun isFfmpegLinked(): Boolean = libraryLoaded &&
+        runCatching { diagnostics().contains("ffmpeg=c-api-linked") }.getOrDefault(false)
 
     fun probeFile(jobId: Long, absolutePath: String): String {
         require(absolutePath.isNotBlank()) { "Media path must not be blank" }

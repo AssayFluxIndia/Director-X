@@ -21,7 +21,7 @@ import java.io.File
 class NoiseReductionOutcomeTest {
 
     private val context = RuntimeEnvironment.getApplication()
-    private val engine = NoiseReductionEngine(context, FFmpegEngine(context))
+    private val engine = NoiseReductionEngine(context)
     private val noiseReducedDir get() = File(context.filesDir, "noise_reduced")
 
     @Test
@@ -73,7 +73,7 @@ class NoiseReductionOutcomeTest {
     @Test
     fun deepFilterNetProbeIsFalseOnPlainJvmContexts() {
         val bareContext = object : ContextWrapper(null) {}
-        val bareEngine = NoiseReductionEngine(bareContext, FFmpegEngine(bareContext))
+        val bareEngine = NoiseReductionEngine(bareContext)
 
         assertEquals(false, bareEngine.isDeepFilterNetAvailable())
     }
