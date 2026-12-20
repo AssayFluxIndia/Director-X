@@ -23,6 +23,8 @@ extern "C" {
 #include <libavformat/avio.h>
 #include <libavutil/error.h>
 #include <libavutil/channel_layout.h>
+#include <libavutil/samplefmt.h>
+#include <libswresample/swresample.h>
 }
 #endif
 
@@ -479,6 +481,203 @@ int concatenateInputs(const std::vector<std::string>& input_paths, const std::st
     if (output != nullptr && output->oformat != nullptr &&
         !(output->oformat->flags & AVFMT_NOFILE) && output->pb != nullptr) avio_closep(&output->pb);
     if (output != nullptr) avformat_free_context(output);
+    if (status < 0) std::remove(output_path.c_str());
+    return status;
+}
+
+
+int extractAudioWav(const std::string& input_path, const std::string& output_path,
+                    int sample_rate, int channels, const std::shared_ptr<JobState>& job) {
+    if (sample_rate != 0 && (sample_rate < 8000 || sample_rate > 192000)) return AVERROR(EINVAL);
+    if (channels != 0 && (channels < 1 || channels > 8)) return AVERROR(EINVAL);
+    AVFormatContext* input = nullptr;
+    AVFormatContext* output = nullptr;
+    AVCodecContext* decoder = nullptr;
+    AVCodecContext* encoder = nullptr;
+    SwrContext* resampler = nullptr;
+    AVPacket* packet = nullptr;
+    AVPacket* encoded_packet = nullptr;
+    AVFrame* decoded_frame = nullptr;
+    AVFrame* converted_frame = nullptr;
+    int audio_index = -1;
+    int status = avformat_open_input(&input, input_path.c_str(), nullptr, nullptr);
+    if (status < 0) goto cleanup_audio;
+    input->interrupt_callback.callback = interruptJob;
+    input->interrupt_callback.opaque = job.get();
+    status = avformat_find_stream_info(input, nullptr);
+    if (status < 0) goto cleanup_audio;
+    audio_index = av_find_best_stream(input, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
+    if (audio_index < 0) { status = audio_index; goto cleanup_audio; }
+    {
+        const AVCodec* codec = avcodec_find_decoder(input->streams[audio_index]->codecpar->codec_id);
+        if (codec == nullptr) { status = AVERROR_DECODER_NOT_FOUND; goto cleanup_audio; }
+        decoder = avcodec_alloc_context3(codec);
+        if (decoder == nullptr) { status = AVERROR(ENOMEM); goto cleanup_audio; }
+        status = avcodec_parameters_to_context(decoder, input->streams[audio_index]->codecpar);
+        if (status < 0) goto cleanup_audio;
+        status = avcodec_open2(decoder, codec, nullptr);
+        if (status < 0) goto cleanup_audio;
+    }
+    {
+        const AVCodec* codec = avcodec_find_encoder(AV_CODEC_ID_PCM_S16LE);
+        if (codec == nullptr) { status = AVERROR_ENCODER_NOT_FOUND; goto cleanup_audio; }
+        encoder = avcodec_alloc_context3(codec);
+        if (encoder == nullptr) { status = AVERROR(ENOMEM); goto cleanup_audio; }
+        encoder->sample_rate = sample_rate > 0 ? sample_rate : decoder->sample_rate;
+        if (encoder->sample_rate < 8000 || encoder->sample_rate > 192000) { status = AVERROR(EINVAL); goto cleanup_audio; }
+        encoder->sample_fmt = AV_SAMPLE_FMT_S16;
+        encoder->time_base = AVRational{1, encoder->sample_rate};
+        if (channels > 0) av_channel_layout_default(&encoder->ch_layout, channels);
+        else if (decoder->ch_layout.nb_channels > 0)
+            status = av_channel_layout_copy(&encoder->ch_layout, &decoder->ch_layout);
+        else av_channel_layout_default(&encoder->ch_layout, 2);
+        if (status < 0) goto cleanup_audio;
+        status = avcodec_open2(encoder, codec, nullptr);
+        if (status < 0) goto cleanup_audio;
+    }
+    status = avformat_alloc_output_context2(&output, nullptr, nullptr, output_path.c_str());
+    if (status < 0 || output == nullptr) {
+        if (status >= 0) status = AVERROR(EINVAL);
+        goto cleanup_audio;
+    }
+    {
+        AVStream* out_stream = avformat_new_stream(output, nullptr);
+        if (out_stream == nullptr) { status = AVERROR(ENOMEM); goto cleanup_audio; }
+        status = avcodec_parameters_from_context(out_stream->codecpar, encoder);
+        if (status < 0) goto cleanup_audio;
+        out_stream->time_base = encoder->time_base;
+    }
+    if (!(output->oformat->flags & AVFMT_NOFILE)) {
+        status = avio_open(&output->pb, output_path.c_str(), AVIO_FLAG_WRITE);
+        if (status < 0) goto cleanup_audio;
+    }
+    status = avformat_write_header(output, nullptr);
+    if (status < 0) goto cleanup_audio;
+    status = swr_alloc_set_opts2(&resampler, &encoder->ch_layout, encoder->sample_fmt,
+                                 encoder->sample_rate, &decoder->ch_layout,
+                                 decoder->sample_fmt, decoder->sample_rate, 0, nullptr);
+    if (status < 0 || resampler == nullptr) {
+        if (status >= 0) status = AVERROR(ENOMEM);
+        goto cleanup_audio;
+    }
+    status = swr_init(resampler);
+    if (status < 0) goto cleanup_audio;
+    packet = av_packet_alloc();
+    encoded_packet = av_packet_alloc();
+    decoded_frame = av_frame_alloc();
+    converted_frame = av_frame_alloc();
+    if (packet == nullptr || encoded_packet == nullptr || decoded_frame == nullptr || converted_frame == nullptr) {
+        status = AVERROR(ENOMEM);
+        goto cleanup_audio;
+    }
+    {
+        auto drain_encoder = [&]() -> int {
+            while (true) {
+                int ret = avcodec_receive_packet(encoder, encoded_packet);
+                if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) return 0;
+                if (ret < 0) return ret;
+                av_packet_rescale_ts(encoded_packet, encoder->time_base, output->streams[0]->time_base);
+                encoded_packet->stream_index = 0;
+                ret = av_interleaved_write_frame(output, encoded_packet);
+                av_packet_unref(encoded_packet);
+                if (ret < 0) return ret;
+            }
+        };
+        int64_t next_pts = 0;
+        auto convert_and_encode = [&](AVFrame* source_frame) -> int {
+            const int output_samples = av_rescale_rnd(
+                swr_get_delay(resampler, decoder->sample_rate) + source_frame->nb_samples,
+                encoder->sample_rate, decoder->sample_rate, AV_ROUND_UP);
+            av_frame_unref(converted_frame);
+            converted_frame->format = encoder->sample_fmt;
+            converted_frame->sample_rate = encoder->sample_rate;
+            converted_frame->nb_samples = output_samples;
+            int ret = av_channel_layout_copy(&converted_frame->ch_layout, &encoder->ch_layout);
+            if (ret < 0) return ret;
+            ret = av_frame_get_buffer(converted_frame, 0);
+            if (ret < 0) return ret;
+            ret = swr_convert(resampler, converted_frame->data, output_samples,
+                              const_cast<const uint8_t**>(source_frame->extended_data),
+                              source_frame->nb_samples);
+            if (ret < 0) return ret;
+            converted_frame->nb_samples = ret;
+            converted_frame->pts = next_pts;
+            next_pts += ret;
+            if (ret == 0) return 0;
+            ret = avcodec_send_frame(encoder, converted_frame);
+            if (ret < 0) return ret;
+            return drain_encoder();
+        };
+        auto drain_decoder = [&]() -> int {
+            while (true) {
+                int ret = avcodec_receive_frame(decoder, decoded_frame);
+                if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) return 0;
+                if (ret < 0) return ret;
+                ret = convert_and_encode(decoded_frame);
+                av_frame_unref(decoded_frame);
+                if (ret < 0) return ret;
+            }
+        };
+        while (!interruptJob(job.get())) {
+            status = av_read_frame(input, packet);
+            if (status == AVERROR_EOF) { status = 0; break; }
+            if (status < 0) break;
+            if (packet->stream_index == audio_index) {
+                status = avcodec_send_packet(decoder, packet);
+                av_packet_unref(packet);
+                if (status >= 0) status = drain_decoder();
+                if (status < 0) break;
+            } else {
+                av_packet_unref(packet);
+            }
+        }
+        if (interruptJob(job.get())) status = AVERROR_EXIT;
+        if (status >= 0) {
+            status = avcodec_send_packet(decoder, nullptr);
+            if (status >= 0 || status == AVERROR_EOF) status = drain_decoder();
+        }
+        if (status >= 0) {
+            while (swr_get_delay(resampler, decoder->sample_rate) > 0) {
+                const int pending = swr_get_out_samples(resampler, 0);
+                if (pending <= 0) break;
+                av_frame_unref(converted_frame);
+                converted_frame->format = encoder->sample_fmt;
+                converted_frame->sample_rate = encoder->sample_rate;
+                converted_frame->nb_samples = pending;
+                status = av_channel_layout_copy(&converted_frame->ch_layout, &encoder->ch_layout);
+                if (status < 0) break;
+                status = av_frame_get_buffer(converted_frame, 0);
+                if (status < 0) break;
+                const int samples = swr_convert(resampler, converted_frame->data, pending, nullptr, 0);
+                if (samples < 0) { status = samples; break; }
+                if (samples == 0) break;
+                converted_frame->nb_samples = samples;
+                converted_frame->pts = next_pts;
+                next_pts += samples;
+                status = avcodec_send_frame(encoder, converted_frame);
+                if (status < 0) break;
+                status = drain_encoder();
+                if (status < 0) break;
+            }
+        }
+        if (status >= 0) {
+            status = avcodec_send_frame(encoder, nullptr);
+            if (status >= 0 || status == AVERROR_EOF) status = drain_encoder();
+        }
+    }
+    if (status >= 0) status = av_write_trailer(output);
+cleanup_audio:
+    if (packet != nullptr) av_packet_free(&packet);
+    if (encoded_packet != nullptr) av_packet_free(&encoded_packet);
+    if (decoded_frame != nullptr) av_frame_free(&decoded_frame);
+    if (converted_frame != nullptr) av_frame_free(&converted_frame);
+    if (resampler != nullptr) swr_free(&resampler);
+    if (decoder != nullptr) avcodec_free_context(&decoder);
+    if (encoder != nullptr) avcodec_free_context(&encoder);
+    if (output != nullptr && output->oformat != nullptr &&
+        !(output->oformat->flags & AVFMT_NOFILE) && output->pb != nullptr) avio_closep(&output->pb);
+    if (output != nullptr) avformat_free_context(output);
+    if (input != nullptr) avformat_close_input(&input);
     if (status < 0) std::remove(output_path.c_str());
     return status;
 }
