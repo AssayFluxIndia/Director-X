@@ -16,6 +16,9 @@ import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.Transformer
 import com.directorx.editor.model.ProxyResolution
+import com.directorx.editor.nativeengine.NativeMediaBridge
+import com.directorx.editor.nativeengine.NativeMediaOperations
+import com.directorx.editor.nativeengine.NativeMediaSource
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -150,7 +153,6 @@ internal fun shouldRetainProxyMapping(
 @Singleton
 class ProxyEngine @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val ffmpegEngine: FFmpegEngine,
     memoryTrimRegistry: MemoryTrimRegistry,
 ) {
     private val proxyDir = File(context.cacheDir, "proxies").also { it.mkdirs() }
@@ -411,16 +413,29 @@ class ProxyEngine @Inject constructor(
                     transformerResult
                 } else {
                     // Media3's alternate hardware-decoder attempts can still fail when
-                    // the source raster/profile exceeds every device decoder. Fall back
-                    // to FFmpeg's software-capable source decode and a bounded proxy.
+                    // the source raster/profile exceeds every device decoder. Use the
+                    // bundled libav* C runtime for a bounded software-decoded proxy.
                     partialFile.delete()
-                    AppLog.i("ProxyEngine", "Media3 proxy decode failed; trying FFmpeg software-decoded proxy")
-                    val encoded = ffmpegEngine.createEditingProxy(
-                        inputUri = sourceUri,
-                        outputFile = partialFile,
-                        targetHeight = targetHeight,
-                        onProgress = onProgress,
-                    )
+                    AppLog.i("ProxyEngine", "Media3 proxy decode failed; trying native C++ proxy transcode")
+                    val sourceMimeType = readVideoMimeType(sourceUri)
+                    val encoded = if (
+                        NativeMediaBridge.isFfmpegLinked() &&
+                        isSupportedEditingProxyMimeType(sourceMimeType)
+                    ) {
+                        onProgress(0.05f)
+                        NativeMediaOperations(context).transcodeVideo(
+                            input = NativeMediaSource.ContentUri(sourceUri),
+                            output = partialFile,
+                            targetHeight = targetHeight,
+                            targetFps = 30,
+                            overwrite = true,
+                        )
+                        onProgress(1f)
+                        true
+                    } else {
+                        AppLog.w("ProxyEngine", "Native proxy fallback unavailable for source codec: ${sourceMimeType ?: "unknown"}")
+                        false
+                    }
                     if (encoded && isUsableProxyTemporaryArtifact(partialFile) && partialFile.renameTo(outFile)) {
                         val proxyUri = Uri.fromFile(outFile)
                         proxyMap[key] = proxyUri
