@@ -10,7 +10,7 @@ import org.junit.runner.RunWith
 class NativeMediaBridgeInstrumentationTest {
     @Test fun nativeLibraryLoadsAndReportsPhaseThreeBuild() {
         val info = NativeMediaBridge.diagnostics()
-        assertTrue(info.contains("DirectorXNativeMedia/0.3.0"))
+        assertTrue(info.contains("DirectorXNativeMedia/0.3.1"))
         assertTrue(info.contains("phase=3"))
         assertTrue(info.contains("jni=ready"))
     }
@@ -30,7 +30,13 @@ class NativeMediaBridgeInstrumentationTest {
     }
     @Test fun nativeProbeReturnsStructuredFailureForMissingInput() {
         val result = NativeMediaBridge.probeFile("/data/user/0/com.directorx.editor/cache/missing-directorx.mp4")
-        assertTrue(result.contains("\"success\":false"))
+        assertTrue(result.contains("\\"success\\":false"))
         assertFalse(result.contains("Exception"))
+    }
+    @Test fun nativeProbeRejectsInvalidSafDescriptor() {
+        try {
+            NativeMediaBridge.nativeProbeFd(-1)
+            throw AssertionError("Expected invalid descriptor validation")
+        } catch (_: IllegalArgumentException) { }
     }
 }

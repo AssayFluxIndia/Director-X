@@ -32,11 +32,6 @@ void throwIllegalArgument(JNIEnv* env, const char* message) {
 std::string failureResult(int code) {
     return "{\\"success\\":false,\\"errorCode\\":" + std::to_string(code) + "}";
 }
-std::string ffmpegError(int error) {
-    char buffer[AV_ERROR_MAX_STRING_SIZE] = {};
-    av_strerror(error, buffer, sizeof(buffer));
-    return std::string(buffer);
-}
 std::string probeResult(AVFormatContext* format) {
     const int vi = av_find_best_stream(format, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
     const int ai = av_find_best_stream(format, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
