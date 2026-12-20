@@ -11,6 +11,10 @@ on:
       - "scripts/prepare_ffmpeg_kit_next_9_source.sh"
       - "app/build.gradle.kts"
       - "third_party/ffmpeg-kit-next/**"
+      - ".github/workflows/ffmpeg-native-build-9.0.2.yml"
+      - "app/src/main/cpp/**"
+      - "app/src/main/java/com/directorx/editor/nativeengine/**"
+      - "app/src/androidTest/java/com/directorx/editor/nativeengine/**"
   pull_request:
     branches: [Alpha]
 
