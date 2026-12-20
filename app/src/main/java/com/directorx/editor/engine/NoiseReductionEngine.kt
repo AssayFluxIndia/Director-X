@@ -5,6 +5,9 @@ import android.net.Uri
 import com.directorx.editor.engine.AppLog
 import com.kaleyra.noise_filter.DeepFilterNet
 import com.rikorose.deepfilternet.NativeDeepFilterNet
+import com.directorx.editor.nativeengine.NativeMediaBridge
+import com.directorx.editor.nativeengine.NativeMediaOperations
+import com.directorx.editor.nativeengine.NativeMediaSource
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +52,6 @@ import kotlin.coroutines.resume
 @Singleton
 class NoiseReductionEngine @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val ffmpegEngine: FFmpegEngine
 ) {
     companion object {
         // R6.6a target — DeepFilterNet 3 supersedes v2 with same JNI surface.
@@ -137,19 +139,22 @@ class NoiseReductionEngine @Inject constructor(
      * must not substitute a guess.
      */
     suspend fun analyzeNoise(uri: Uri): NoiseProfile? = withContext(Dispatchers.IO) {
-        if (!ffmpegEngine.isAvailable()) {
+        if (!NativeMediaBridge.isFfmpegLinked()) {
             AppLog.d(TAG, "analyzeNoise: FFmpeg unavailable, cannot measure")
             return@withContext null
         }
         val workDir = File(context.cacheDir, NOISE_REDUCED_DIR_NAME).also { it.mkdirs() }
         val pcm = File.createTempFile("directorx-nr-analyze-", ".pcm", workDir)
         try {
-            val extracted = ffmpegEngine.extractAudioToPcm16le(
-                inputUri = uri,
-                outputFile = pcm,
-                sampleRate = TARGET_MODEL_SAMPLE_RATE_HZ,
-                channels = 1
-            ) { }
+            val extracted = runCatching {
+                NativeMediaOperations(context).extractAudioPcm16le(
+                    input = NativeMediaSource.ContentUri(uri),
+                    output = pcm,
+                    sampleRateHz = TARGET_MODEL_SAMPLE_RATE_HZ,
+                    channelCount = 1,
+                    overwrite = true,
+                )
+            }.isSuccess
             if (!extracted) return@withContext null
             measureNoiseProfile(pcm, TARGET_MODEL_SAMPLE_RATE_HZ)
         } catch (e: CancellationException) {
@@ -189,7 +194,7 @@ class NoiseReductionEngine @Inject constructor(
             )
         }
 
-        if (!ffmpegEngine.isAvailable()) {
+        if (!NativeMediaBridge.isFfmpegLinked()) {
             return@withContext NoiseReductionResult(
                 outcome = NoiseReductionOutcome.UNAVAILABLE,
                 detail = "Audio decoding is unavailable on this device, so no noise reduction ran."
@@ -258,12 +263,17 @@ class NoiseReductionEngine @Inject constructor(
         val cleanedPcm = File.createTempFile("directorx-nr-clean-", ".pcm", workDir)
         var deepFilterNet: DeepFilterNet? = null
         try {
-            val extracted = ffmpegEngine.extractAudioToPcm16le(
-                inputUri = uri,
-                outputFile = sourcePcm,
-                sampleRate = TARGET_MODEL_SAMPLE_RATE_HZ,
-                channels = 1
-            ) { progress -> reportProgress(onProgress, progress * 0.15f) }
+            reportProgress(onProgress, 0.05f)
+            val extracted = runCatching {
+                NativeMediaOperations(context).extractAudioPcm16le(
+                    input = NativeMediaSource.ContentUri(uri),
+                    output = sourcePcm,
+                    sampleRateHz = TARGET_MODEL_SAMPLE_RATE_HZ,
+                    channelCount = 1,
+                    overwrite = true,
+                )
+            }.isSuccess
+            reportProgress(onProgress, 0.15f)
             if (!extracted) {
                 throw IllegalStateException("Could not decode source audio to 48 kHz PCM")
             }
@@ -305,12 +315,17 @@ class NoiseReductionEngine @Inject constructor(
                 )
             }
 
-            val encoded = ffmpegEngine.encodePcm16leToM4a(
-                inputFile = cleanedPcm,
-                outputFile = partialFile,
-                sampleRate = TARGET_MODEL_SAMPLE_RATE_HZ,
-                channels = 1
-            ) { progress -> reportProgress(onProgress, 0.70f + progress * 0.29f) }
+            reportProgress(onProgress, 0.70f)
+            val encoded = runCatching {
+                NativeMediaOperations(context).encodePcm16leToM4a(
+                    input = NativeMediaSource.FilePath(cleanedPcm.absolutePath),
+                    output = partialFile,
+                    sampleRateHz = TARGET_MODEL_SAMPLE_RATE_HZ,
+                    channelCount = 1,
+                    overwrite = true,
+                )
+            }.isSuccess
+            reportProgress(onProgress, 0.99f)
             if (!encoded) {
                 throw IllegalStateException("Could not encode cleaned PCM to M4A")
             }
