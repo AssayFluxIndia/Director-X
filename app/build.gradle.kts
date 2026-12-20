@@ -1032,7 +1032,7 @@ dependencies {
 
 val verifyNoLegacyFfmpegApi by tasks.registering(Exec::class) {
     group = "verification"
-    description = "Rejects every production-source reference to the removed FFmpegKit API."
+    description = "Rejects every production-source reference to retired command-wrapper APIs."
     inputs.file(rootProject.file("scripts/guard_no_legacy_ffmpeg_api.py"))
     inputs.dir(rootProject.file("app/src/main"))
     inputs.dir(rootProject.file("app/src/qa"))
