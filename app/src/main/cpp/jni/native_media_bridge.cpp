@@ -353,9 +353,12 @@ cleanup_subtitle:
 
 bool compatibleStream(const AVCodecParameters* a, const AVCodecParameters* b) {
     if (a->codec_type != b->codec_type || a->codec_id != b->codec_id ||
-        a->width != b->width || a->height != b->height ||
-        a->sample_rate != b->sample_rate ||
+        a->profile != b->profile || a->level != b->level ||
+        a->format != b->format || a->width != b->width || a->height != b->height ||
+        a->sample_rate != b->sample_rate || a->bits_per_raw_sample != b->bits_per_raw_sample ||
         a->extradata_size != b->extradata_size) return false;
+    if (a->codec_type == AVMEDIA_TYPE_AUDIO &&
+        av_channel_layout_compare(&a->ch_layout, &b->ch_layout) != 0) return false;
     if (a->extradata_size > 0 &&
         std::memcmp(a->extradata, b->extradata, static_cast<size_t>(a->extradata_size)) != 0) return false;
     return true;
