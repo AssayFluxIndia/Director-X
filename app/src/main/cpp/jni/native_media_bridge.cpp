@@ -348,6 +348,135 @@ cleanup_subtitle:
     return status;
 }
 
+
+bool compatibleStream(const AVCodecParameters* a, const AVCodecParameters* b) {
+    if (a->codec_type != b->codec_type || a->codec_id != b->codec_id ||
+        a->width != b->width || a->height != b->height ||
+        a->sample_rate != b->sample_rate ||
+        a->extradata_size != b->extradata_size) return false;
+    if (a->extradata_size > 0 &&
+        std::memcmp(a->extradata, b->extradata, static_cast<size_t>(a->extradata_size)) != 0) return false;
+    return true;
+}
+int concatenateInputs(const std::vector<std::string>& input_paths, const std::string& output_path,
+                      const std::shared_ptr<JobState>& job) {
+    if (input_paths.size() < 2) return AVERROR(EINVAL);
+    AVFormatContext* output = nullptr;
+    AVPacket* packet = av_packet_alloc();
+    if (packet == nullptr) return AVERROR(ENOMEM);
+    int status = 0;
+    int stream_count = -1;
+    std::vector<int> stream_map;
+    int64_t global_offset_us = 0;
+    uint64_t packets_written = 0;
+    for (const std::string& path : input_paths) {
+        if (interruptJob(job.get())) { status = AVERROR_EXIT; break; }
+        AVFormatContext* input = avformat_alloc_context();
+        if (input == nullptr) { status = AVERROR(ENOMEM); break; }
+        input->interrupt_callback.callback = interruptJob;
+        input->interrupt_callback.opaque = job.get();
+        status = avformat_open_input(&input, path.c_str(), nullptr, nullptr);
+        if (status >= 0) status = avformat_find_stream_info(input, nullptr);
+        if (status < 0) {
+            if (input != nullptr) avformat_close_input(&input);
+            break;
+        }
+        if (stream_count < 0) {
+            stream_count = static_cast<int>(input->nb_streams);
+            status = avformat_alloc_output_context2(&output, nullptr, nullptr, output_path.c_str());
+            if (status < 0 || output == nullptr) {
+                if (status >= 0) status = AVERROR(EINVAL);
+                avformat_close_input(&input);
+                break;
+            }
+            stream_map.assign(input->nb_streams, -1);
+            for (unsigned int i = 0; i < input->nb_streams; ++i) {
+                AVStream* in_stream = input->streams[i];
+                if (in_stream->codecpar->codec_type != AVMEDIA_TYPE_VIDEO &&
+                    in_stream->codecpar->codec_type != AVMEDIA_TYPE_AUDIO &&
+                    in_stream->codecpar->codec_type != AVMEDIA_TYPE_SUBTITLE) continue;
+                AVStream* out_stream = avformat_new_stream(output, nullptr);
+                if (out_stream == nullptr) { status = AVERROR(ENOMEM); break; }
+                status = avcodec_parameters_copy(out_stream->codecpar, in_stream->codecpar);
+                if (status < 0) break;
+                out_stream->codecpar->codec_tag = 0;
+                out_stream->time_base = in_stream->time_base;
+                stream_map[i] = out_stream->index;
+            }
+            if (status >= 0 && !(output->oformat->flags & AVFMT_NOFILE))
+                status = avio_open(&output->pb, output_path.c_str(), AVIO_FLAG_WRITE);
+            if (status >= 0) status = avformat_write_header(output, nullptr);
+        } else {
+            if (static_cast<int>(input->nb_streams) != stream_count) status = AVERROR_INVALIDDATA;
+            for (int i = 0; status >= 0 && i < stream_count; ++i) {
+                if (stream_map[static_cast<size_t>(i)] < 0) continue;
+                if (!compatibleStream(input->streams[i]->codecpar,
+                                      output->streams[stream_map[static_cast<size_t>(i)]]->codecpar))
+                    status = AVERROR_INVALIDDATA;
+            }
+        }
+        if (status >= 0) {
+            int64_t input_origin_us = input->start_time == AV_NOPTS_VALUE ? 0 : input->start_time;
+            int64_t file_duration_us = input->duration == AV_NOPTS_VALUE ? 0 : input->duration;
+            while (!interruptJob(job.get())) {
+                status = av_read_frame(input, packet);
+                if (status == AVERROR_EOF) { status = 0; break; }
+                if (status < 0) break;
+                const int index = packet->stream_index;
+                if (index < 0 || static_cast<size_t>(index) >= stream_map.size() ||
+                    stream_map[static_cast<size_t>(index)] < 0) {
+                    av_packet_unref(packet);
+                    continue;
+                }
+                AVStream* in_stream = input->streams[index];
+                AVStream* out_stream = output->streams[stream_map[static_cast<size_t>(index)]];
+                const int64_t stream_origin = in_stream->start_time == AV_NOPTS_VALUE ? 0 : in_stream->start_time;
+                if (packet->pts != AV_NOPTS_VALUE) {
+                    const int64_t pts_us = av_rescale_q(packet->pts - stream_origin, in_stream->time_base, AV_TIME_BASE_Q) + global_offset_us;
+                    packet->pts = av_rescale_q(pts_us, AV_TIME_BASE_Q, out_stream->time_base);
+                }
+                if (packet->dts != AV_NOPTS_VALUE) {
+                    const int64_t dts_us = av_rescale_q(packet->dts - stream_origin, in_stream->time_base, AV_TIME_BASE_Q) + global_offset_us;
+                    packet->dts = av_rescale_q(dts_us, AV_TIME_BASE_Q, out_stream->time_base);
+                }
+                if (packet->duration > 0) {
+                    const int64_t duration_us = av_rescale_q(packet->duration, in_stream->time_base, AV_TIME_BASE_Q);
+                    packet->duration = av_rescale_q(duration_us, AV_TIME_BASE_Q, out_stream->time_base);
+                }
+                packet->stream_index = out_stream->index;
+                packet->pos = -1;
+                status = av_interleaved_write_frame(output, packet);
+                av_packet_unref(packet);
+                if (status < 0) break;
+                ++packets_written;
+            }
+            if (interruptJob(job.get())) status = AVERROR_EXIT;
+            if (file_duration_us <= 0) {
+                for (unsigned int i = 0; i < input->nb_streams; ++i) {
+                    AVStream* stream = input->streams[i];
+                    if (stream->duration != AV_NOPTS_VALUE) {
+                        const int64_t end_us = av_rescale_q(stream->start_time == AV_NOPTS_VALUE ? stream->duration : stream->start_time + stream->duration,
+                                                           stream->time_base, AV_TIME_BASE_Q);
+                        file_duration_us = std::max(file_duration_us, end_us - input_origin_us);
+                    }
+                }
+            }
+            if (file_duration_us <= 0 && status >= 0) status = AVERROR_INVALIDDATA;
+            if (status >= 0) global_offset_us += file_duration_us;
+        }
+        avformat_close_input(&input);
+        if (status < 0) break;
+    }
+    if (status >= 0 && packets_written == 0) status = AVERROR_INVALIDDATA;
+    if (status >= 0 && output != nullptr) status = av_write_trailer(output);
+    if (packet != nullptr) av_packet_free(&packet);
+    if (output != nullptr && output->oformat != nullptr &&
+        !(output->oformat->flags & AVFMT_NOFILE) && output->pb != nullptr) avio_closep(&output->pb);
+    if (output != nullptr) avformat_free_context(output);
+    if (status < 0) std::remove(output_path.c_str());
+    return status;
+}
+
 #endif
 } // namespace
 
