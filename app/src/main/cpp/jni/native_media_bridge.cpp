@@ -486,8 +486,9 @@ int concatenateInputs(const std::vector<std::string>& input_paths, const std::st
 }
 
 
-int extractAudioWav(const std::string& input_path, const std::string& output_path,
-                    int sample_rate, int channels, const std::shared_ptr<JobState>& job) {
+int extractAudioPcm(const std::string& input_path, const std::string& output_path,
+                    int sample_rate, int channels, bool raw_pcm,
+                    const std::shared_ptr<JobState>& job) {
     if (sample_rate != 0 && (sample_rate < 8000 || sample_rate > 192000)) return AVERROR(EINVAL);
     if (channels != 0 && (channels < 1 || channels > 8)) return AVERROR(EINVAL);
     AVFormatContext* input = nullptr;
@@ -540,7 +541,7 @@ int extractAudioWav(const std::string& input_path, const std::string& output_pat
         status = avcodec_open2(encoder, codec, nullptr);
         if (status < 0) goto cleanup_audio;
     }
-    status = avformat_alloc_output_context2(&output, nullptr, nullptr, output_path.c_str());
+    status = avformat_alloc_output_context2(&output, nullptr, raw_pcm ? "s16le" : nullptr, output_path.c_str());
     if (status < 0 || output == nullptr) {
         if (status >= 0) status = AVERROR(EINVAL);
         goto cleanup_audio;
@@ -886,7 +887,38 @@ Java_com_directorx_editor_nativeengine_NativeMediaBridge_nativeExtractAudioWav(
     const std::string output_path(output_chars);
     env->ReleaseStringUTFChars(java_output, output_chars);
 #if DIRECTORX_FFMPEG_AVAILABLE
-    const int status = extractAudioWav(input_path, output_path, sample_rate, channels, job);
+    const int status = extractAudioPcm(input_path, output_path, sample_rate, channels, false, job);
+    const std::string result = status < 0 ? failureResult(status) : "{\"success\":true}";
+    return env->NewStringUTF(result.c_str());
+#else
+    (void)sample_rate;
+    (void)channels;
+    return env->NewStringUTF("{\"success\":false,\"errorCode\":-1}");
+#endif
+}
+
+
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_directorx_editor_nativeengine_NativeMediaBridge_nativeExtractAudioPcm16le(
+    JNIEnv* env, jobject, jlong job_id, jstring java_input, jstring java_output,
+    jint sample_rate, jint channels) {
+    if (java_input == nullptr || java_output == nullptr) {
+        throwIllegalArgument(env, "Input and output paths must not be null");
+        return nullptr;
+    }
+    auto job = findJob(env, job_id);
+    if (!job) return nullptr;
+    const char* input_chars = env->GetStringUTFChars(java_input, nullptr);
+    if (input_chars == nullptr) return nullptr;
+    const std::string input_path(input_chars);
+    env->ReleaseStringUTFChars(java_input, input_chars);
+    const char* output_chars = env->GetStringUTFChars(java_output, nullptr);
+    if (output_chars == nullptr) return nullptr;
+    const std::string output_path(output_chars);
+    env->ReleaseStringUTFChars(java_output, output_chars);
+#if DIRECTORX_FFMPEG_AVAILABLE
+    const int status = extractAudioPcm(input_path, output_path, sample_rate, channels, true, job);
     const std::string result = status < 0 ? failureResult(status) : "{\"success\":true}";
     return env->NewStringUTF(result.c_str());
 #else
