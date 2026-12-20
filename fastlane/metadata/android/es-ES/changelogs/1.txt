@@ -1,3 +1,0 @@
-- Director X v0.1.0: mejoras fundamentales de edición, proyectos, vista previa y exportación.
-- Mantiene la identidad aprobada de Director X y la compatibilidad de proyectos existente.
-- La aceptación automatizada y en dispositivos físicos se sigue por separado en docs/ENGINEERING_STATUS.md.
