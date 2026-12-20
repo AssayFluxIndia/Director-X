@@ -10,6 +10,7 @@ internal object NativeMediaBridge {
         true
     }.getOrDefault(false)
     external fun nativeBuildInfo(): String
+    external fun nativeFilterCapabilities(): String
     external fun nativeCreateJob(): Long
     external fun nativeCancelJob(jobId: Long): Boolean
     external fun nativeReleaseJob(jobId: Long): Boolean
@@ -24,6 +25,8 @@ internal object NativeMediaBridge {
     external fun nativeTranscodeVideo(jobId: Long, inputPath: String, outputPath: String, targetHeight: Int, targetFps: Int): String
 
     fun diagnostics(): String = nativeBuildInfo()
+
+    fun filterCapabilities(): org.json.JSONObject = org.json.JSONObject(nativeFilterCapabilities())
 
     fun encodePcm16leToM4a(jobId: Long, inputPath: String, outputPath: String, sampleRate: Int, channels: Int, bitrate: Int): String {
         require(inputPath.isNotBlank() && outputPath.isNotBlank())

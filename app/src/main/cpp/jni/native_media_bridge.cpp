@@ -20,6 +20,7 @@
 #include <sys/stat.h>
 extern "C" {
 #include <libavcodec/avcodec.h>
+#include <libavfilter/avfilter.h>
 #include <libavformat/avformat.h>
 #include <libavformat/avio.h>
 #include <libavutil/error.h>
@@ -1173,6 +1174,22 @@ Java_com_directorx_editor_nativeengine_NativeMediaBridge_nativeBuildInfo(JNIEnv*
     return env->NewStringUTF("DirectorXNativeMedia/0.3.2;phase=3;jni=ready;ffmpeg=c-api-linked;saf=fd-avio;cancel=interrupt");
 #else
     return env->NewStringUTF("DirectorXNativeMedia/0.3.2;phase=3;jni=ready;ffmpeg=runtime-not-installed");
+#endif
+}
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_directorx_editor_nativeengine_NativeMediaBridge_nativeFilterCapabilities(JNIEnv* env, jobject) {
+#if DIRECTORX_FFMPEG_AVAILABLE
+    const bool reverse = avfilter_get_by_name("reverse") != nullptr;
+    const bool areverse = avfilter_get_by_name("areverse") != nullptr;
+    const bool subtitles = avfilter_get_by_name("subtitles") != nullptr;
+    const bool loudnorm = avfilter_get_by_name("loudnorm") != nullptr;
+    const std::string result = std::string("{\\"reverse\\":") + (reverse ? "true" : "false") +
+        ",\\"areverse\\":" + (areverse ? "true" : "false") +
+        ",\\"subtitles\\":" + (subtitles ? "true" : "false") +
+        ",\\"loudnorm\\":" + (loudnorm ? "true" : "false") + "}";
+    return env->NewStringUTF(result.c_str());
+#else
+    return env->NewStringUTF("{\\"reverse\\":false,\\"areverse\\":false,\\"subtitles\\":false,\\"loudnorm\\":false}");
 #endif
 }
 extern "C" JNIEXPORT jlong JNICALL
