@@ -2,6 +2,9 @@
 #include <atomic>
 #include <cerrno>
 #include <cstdint>
+#include <cstdio>
+#include <utility>
+#include <sys/types.h>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -14,6 +17,8 @@
 #include <sys/stat.h>
 extern "C" {
 #include <libavformat/avformat.h>
+#include <libavformat/avio.h>
+#include <libavutil/error.h>
 }
 #endif
 
@@ -95,7 +100,7 @@ int readDescriptor(void* opaque, uint8_t* buffer, int buffer_size) {
 int64_t seekDescriptor(void* opaque, int64_t offset, int whence) {
     auto* io = static_cast<DescriptorIo*>(opaque);
     if (interruptJob(io->job)) return AVERROR_EXIT;
-    if (whence == AVSEEK_SIZE) return io->length;
+    if ((whence & AVSEEK_SIZE) != 0) return io->length;
     const int origin = whence & ~AVSEEK_FORCE;
     int64_t next = 0;
     if (origin == SEEK_SET) next = offset;
