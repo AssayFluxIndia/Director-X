@@ -178,7 +178,8 @@ pub unsafe extern "C" fn dx_job_poll(handle: u64, out_event: *mut DxJobEvent) ->
             });
         }
         DxStatus::Ok as u32
-    })).unwrap_or(DxStatus::Internal as u32)
+    }))
+    .unwrap_or(DxStatus::Internal as u32)
 }
 
 #[no_mangle]
@@ -198,7 +199,8 @@ pub extern "C" fn dx_job_cancel(handle: u64) -> u32 {
             job.state = DxJobState::Cancelled;
         }
         DxStatus::Ok as u32
-    })).unwrap_or(DxStatus::Internal as u32)
+    }))
+    .unwrap_or(DxStatus::Internal as u32)
 }
 
 #[no_mangle]
@@ -216,7 +218,8 @@ pub extern "C" fn dx_job_release(handle: u64) -> u32 {
         } else {
             DxStatus::NotFound as u32
         }
-    })).unwrap_or(DxStatus::Internal as u32)
+    }))
+    .unwrap_or(DxStatus::Internal as u32)
 }
 
 #[cfg(test)]
