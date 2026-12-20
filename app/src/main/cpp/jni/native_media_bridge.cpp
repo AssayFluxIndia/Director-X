@@ -500,10 +500,12 @@ int extractAudioWav(const std::string& input_path, const std::string& output_pat
     AVFrame* decoded_frame = nullptr;
     AVFrame* converted_frame = nullptr;
     int audio_index = -1;
-    int status = avformat_open_input(&input, input_path.c_str(), nullptr, nullptr);
-    if (status < 0) goto cleanup_audio;
+    input = avformat_alloc_context();
+    if (input == nullptr) return AVERROR(ENOMEM);
     input->interrupt_callback.callback = interruptJob;
     input->interrupt_callback.opaque = job.get();
+    int status = avformat_open_input(&input, input_path.c_str(), nullptr, nullptr);
+    if (status < 0) goto cleanup_audio;
     status = avformat_find_stream_info(input, nullptr);
     if (status < 0) goto cleanup_audio;
     audio_index = av_find_best_stream(input, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
@@ -530,7 +532,10 @@ int extractAudioWav(const std::string& input_path, const std::string& output_pat
         if (channels > 0) av_channel_layout_default(&encoder->ch_layout, channels);
         else if (decoder->ch_layout.nb_channels > 0)
             status = av_channel_layout_copy(&encoder->ch_layout, &decoder->ch_layout);
-        else av_channel_layout_default(&encoder->ch_layout, 2);
+        else {
+            av_channel_layout_default(&decoder->ch_layout, 2);
+            status = av_channel_layout_copy(&encoder->ch_layout, &decoder->ch_layout);
+        }
         if (status < 0) goto cleanup_audio;
         status = avcodec_open2(encoder, codec, nullptr);
         if (status < 0) goto cleanup_audio;
@@ -540,6 +545,9 @@ int extractAudioWav(const std::string& input_path, const std::string& output_pat
         if (status >= 0) status = AVERROR(EINVAL);
         goto cleanup_audio;
     }
+    output->interrupt_callback.callback = interruptJob;
+    output->interrupt_callback.opaque = job.get();
+    av_dict_copy(&output->metadata, input->metadata, 0);
     {
         AVStream* out_stream = avformat_new_stream(output, nullptr);
         if (out_stream == nullptr) { status = AVERROR(ENOMEM); goto cleanup_audio; }
