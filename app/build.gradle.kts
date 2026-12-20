@@ -6,6 +6,7 @@ import java.security.MessageDigest
 import java.util.Locale
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import org.gradle.api.tasks.Copy
+import org.gradle.api.tasks.Exec
 import org.gradle.api.tasks.testing.Test
 
 plugins {
@@ -1061,6 +1062,39 @@ dependencies {
     androidTestImplementation(libs.androidx.test.espresso.core)
 
     baselineProfile(project(":baselineprofile"))
+}
+
+
+val verifyFfmpegKitMigrationBoundary by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Rejects new production FFmpegKit references outside the approved migration adapter."
+    inputs.file(rootProject.file("scripts/guard_ffmpegkit_migration.py"))
+    inputs.dir(rootProject.file("app/src/main"))
+    inputs.dir(rootProject.file("app/src/qa"))
+    inputs.dir(rootProject.file("app/src/release"))
+    commandLine("python3", rootProject.file("scripts/guard_ffmpegkit_migration.py").absolutePath)
+}
+
+val phase0RepositoryAudit by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Generates the reproducible Phase 0 repository and native-migration baseline."
+    val reportDirectory = layout.buildDirectory.dir("reports/phase0")
+    inputs.file(rootProject.file("scripts/phase0_audit.py"))
+    inputs.dir(rootProject.file("app/src"))
+    inputs.file(rootProject.file("app/build.gradle.kts"))
+    inputs.file(rootProject.file("app/src/main/cpp/CMakeLists.txt"))
+    outputs.dir(reportDirectory)
+    commandLine(
+        "python3",
+        rootProject.file("scripts/phase0_audit.py").absolutePath,
+        "--output-dir",
+        reportDirectory.get().asFile.absolutePath,
+        "--check",
+    )
+}
+
+tasks.matching { it.name == "check" }.configureEach {
+    dependsOn(verifyFfmpegKitMigrationBoundary)
 }
 
 baselineProfile {

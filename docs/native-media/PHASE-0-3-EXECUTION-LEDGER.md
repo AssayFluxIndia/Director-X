@@ -5,31 +5,21 @@
 **Baseline:** `69772a058b9233c904e91f6dbdd90debc068ad90`  
 **Status:** In progress. This ledger records verified implementation and acceptance evidence; it is not a completion declaration.
 
-## Phase 0 — inventory and baseline
+## Phase 0 — Alpha baseline and safety rails
 
-| Area | Verified location | Current finding |
-|---|---|---|
-| Typed request/operation boundary | `app/src/main/java/com/directorx/editor/nativeengine/NativeMediaContracts.kt` | 13 enum operations; shared options object; no operation-specific request hierarchy yet |
-| JNI declarations | `app/src/main/java/com/directorx/editor/nativeengine/NativeMediaBridge.kt` | JNI surface exists for nine operations; four requested operations have no declarations |
-| Native dispatcher | `app/src/main/java/com/directorx/editor/nativeengine/NativeMediaEngineImpl.kt` | Nine operations admitted; four operations fail closed |
-| Native implementation | `app/src/main/cpp/jni/native_media_bridge.cpp` | Nine native operation implementations; no reverse, subtitle burn-in, loudness normalization, or image-sequence encoder |
-| Runtime build | `app/src/main/cpp/CMakeLists.txt`, `.github/workflows/ffmpeg-native-build-9.0.2.yml` | Six FFmpeg C libraries; libavfilter linked; libass/filter availability still needs runtime verification |
-| Android integration | `app/src/androidTest/java/com/directorx/editor/nativeengine/NativeMediaOperationsInstrumentationTest.kt` | Existing operation tests; reverse test explicitly asserts unsupported behavior |
-| Legacy adapter | `app/src/main/java/com/directorx/editor/engine/FFmpegEngine.kt` | FFmpegKit execution remains; reverse, burn subtitles, loudness and image-sequence methods still use command execution |
-| Production reverse caller | `app/src/main/java/com/directorx/editor/engine/VideoEngine.kt` | Calls `reverseClipToFile`; must move to typed native request |
-| Production subtitle caller | `app/src/main/java/com/directorx/editor/ui/editor/ExportDelegate.kt` | Calls `burnSubtitles`; must move to typed native request |
-| Production image-sequence callers | `UpscaleEngine.kt`, `InpaintingEngine.kt`, `StyleTransferEngine.kt`, `FrameInterpolationEngine.kt` under `app/src/main/java/com/directorx/editor/engine/` | All four call `encodeImageSequenceWithAudio`; require explicit ordered-frame and audio-source contract |
-| Loudness callers | `app/src/main/java/com/directorx/editor/engine/FFmpegEngine.kt` | Full production call-site enumeration remains open |
+- [x] Establish Alpha as the production baseline and record the exact revision.
+- [x] Add deterministic repository/build/native inventory in scripts/phase0_audit.py.
+- [x] Inventory declared native operations against dispatcher coverage.
+- [x] Inventory Kotlin JNI declarations against C++ JNI implementations.
+- [x] Inventory production reverse, subtitle-burn, image-sequence and loudness call sites.
+- [x] Inventory FFmpegKit references across repository text files and identify the sole approved legacy adapter.
+- [x] Harden and unit-test the FFmpegKit production-source guard.
+- [x] Wire the guard into the Android check lifecycle.
+- [x] Add a Gradle task to generate JSON and Markdown Phase 0 reports.
+- [ ] Run and archive Alpha QA assemble, JVM unit tests and lint. No GitHub Actions workflows are configured; this requires a local Gradle run.
+- [ ] Archive successful QA output; historical evidence of 42 failures in 2,009 tests is not a passing baseline.
 
-## Phase 0 acceptance checklist
-
-- [x] Record repository baseline and branch isolation.
-- [x] Identify native contracts, JNI, C++, CMake, workflows and primary legacy adapter.
-- [x] Identify primary reverse, subtitle and image-sequence production consumers.
-- [x] Complete repository-wide FFmpegKit import/execution/dependency/license/capability inventory.
-- [x] Enumerate every loudness and indirect command-execution caller.
-- [ ] Establish a green QA assemble, JVM unit-test and lint baseline.
-- [ ] Record full four-ABI runtime/package/device evidence.
+Phase 0 inventory implementation is complete. Phase 0 acceptance remains pending until Android QA, JVM tests and lint pass. Four-ABI runtime/device evidence remains a Phase 2/3 acceptance item and is not inferred from build configuration.
 
 ## Phase 1 — typed boundary
 
@@ -62,7 +52,7 @@ The nine existing operations also require the documented codec/container, SAF, c
 
 ## Current CI evidence
 
-The feature branch has dedicated Android QA and native ABI integration workflows. The latest observed runs were still queued/in progress when this ledger was written; no passing result is claimed here. See the branch's GitHub Actions history for the authoritative run state.
+Alpha currently contains no GitHub Actions workflow files and its latest audited commit has no check runs. Do not claim a passing CI result. Historical QA evidence referenced by the roadmap recorded 42 failing tests out of 2,009; obtain a fresh local Gradle result before accepting the baseline.
 
 ## Acceptance rule
 

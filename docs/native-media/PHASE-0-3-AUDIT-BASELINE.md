@@ -1,65 +1,55 @@
-# Phase 0–3 repository audit baseline
+# Phase 0 — repository baseline and safety rails
 
-**Repository:** AssayFluxIndia/Director-X  
-**Audit branch:** migration/complete-native-media-phases-1-3  
-**Baseline commit:** 15700bae9335daabffd5911f53d5315c0d216622  
-**Audit date:** 2026-12-20
+Repository: AssayFluxIndia/Director-X  
+Production branch: Alpha  
+Baseline revision: 1c944784209b135a32e9392bea253e1d9223ce2f  
+Audit date: 2026-12-20  
+Status: Inventory and safety-rail implementation established; Android execution acceptance pending.
 
-This is a code and repository-state audit. It is not a phase-completion declaration.
+## Scope
 
-## Phase 0 — baseline and safety rails
+scripts/phase0_audit.py generates a deterministic inventory of production/test/native source counts; Android SDK, NDK, CMake, C++ and ABI configuration; FFmpeg C components; declared operations versus dispatcher coverage; Kotlin JNI declarations versus C++ entry points; production reverse, subtitle-burn, image-sequence and loudness call sites; repository-wide FFmpegKit references; and workflow-file presence.
 
-- [x] Identified the production branch and the isolated Phase 1–3 branch.
-- [x] Fast-forwarded the Phase 1–3 branch to the audited Alpha baseline without rewriting history.
-- [x] Enumerated native-media contracts, JNI/C++, CMake, FFmpeg build workflows, runtime packaging, provenance and production adapter references.
-- [ ] Establish a repository-wide caller-to-operation migration ledger and verify all call sites.
-- [ ] Make QA JVM and lint baseline green; earlier CI evidence recorded 42 failures in 2,009 tests.
-- [ ] Record successful native runtime packaging, JNI linking and real operation tests for each supported ABI.
-- [x] Add a guard against new FFmpegKit references outside the single legacy migration adapter.
+Run from the repository root:
 
-## Phase 1 — typed boundary
+    python3 scripts/phase0_audit.py --output-dir app/build/reports/phase0 --check
 
-Existing: Kotlin contracts, JNI bridge, C++ implementation, job handles, cancellation, SAF staging and typed failures.
+The task writes phase0-baseline.json and phase0-baseline.md under the output directory.
 
-Open audit findings:
-- The request still uses a broad shared options bag rather than operation-specific request types.
-- Several operation paths accept filesystem destinations only; SAF output publication is not consistently exposed.
-- The dispatcher admits nine operations and rejects four enum values. Admission is not equivalent to full contract validation.
-- Progress events currently report stage boundaries rather than continuous native progress.
-- Job lifecycle, cancellation races, terminal immutability and concurrent output ownership require broader tests.
+## Migration safety rail
 
-## Phase 2 — standalone FFmpeg runtime
+scripts/guard_ffmpegkit_migration.py allows exactly one temporary Kotlin adapter: app/src/main/java/com/directorx/editor/engine/FFmpegEngine.kt. New FFmpegKit API references in other main, QA or release Kotlin/Java source sets fail the guard. Unit-test fixtures are excluded. The guard is unit-tested and wired into Android check through :app:verifyFfmpegKitMigrationBoundary.
 
-Existing: pinned FFmpeg source/build inputs, five build artifacts (including ARMv7 NEON variant), standalone C runtime packaging, provenance verification, CMake integration and separate cached-artifact JNI workflow.
+## Verified repository facts
 
-Open audit findings:
-- App delivery matrix is four Android ABIs; the fifth ARMv7 NEON package is a build/runtime variant, not a fifth Android ABI.
-- Verify ABI-to-artifact selection, ELF machine/class, DT_NEEDED closure, exported symbols, 16 KB alignment and final APK/AAB contents.
-- Verify all headers used by the implementation, including libavfilter.
-- The native build pipeline still uses FFmpegKitNext as source/build transport. The final app should link FFmpeg C libraries only; distinguish transport from runtime and retain required source/license obligations.
-- Successful CMake JNI linking alone does not prove runtime loading or media operations on physical devices.
+- Android ABI configuration: arm64-v8a, armeabi-v7a, x86 and x86_64.
+- App configuration: minSdk 31, compileSdk 37, targetSdk 37, NDK 27.3.13750724 and CMake minimum 3.22.1.
+- CMake declares six FFmpeg C components: avutil, swresample, swscale, avcodec, avformat and avfilter.
+- Nine of thirteen declared native operations are dispatched. Four Phase 3 gaps remain: REVERSE_CLIP, BURN_SUBTITLES, NORMALIZE_LOUDNESS and ENCODE_IMAGE_SEQUENCE.
+- FFmpegEngine.kt remains the only approved legacy Kotlin execution adapter. Its AAR/dependency, metadata and build/provenance references have not been retired.
+- Alpha currently has no .github/workflows files. GitHub Actions cannot provide a fresh QA, lint or native ABI result until a workflow or another CI runner is deliberately configured.
 
-## Phase 3 — operation parity and FFmpegKit retirement
+## Verification commands
 
-The dispatcher currently implements:
-1. PROBE
-2. STREAM_COPY_TRIM
-3. EXTRACT_SUBTITLES
-4. CONCATENATE
-5. EXTRACT_AUDIO_WAV
-6. EXTRACT_AUDIO_PCM_S16LE
-7. ENCODE_PCM_M4A
-8. CREATE_EDITING_PROXY
-9. NORMALIZE_FRAME_RATE
+    python3 -m unittest discover -s scripts -p 'test_*.py' -v
+    python3 scripts/guard_ffmpegkit_migration.py
+    python3 scripts/phase0_audit.py --output-dir app/build/reports/phase0 --check
+    ./gradlew :app:verifyFfmpegKitMigrationBoundary :app:phase0RepositoryAudit
+    ./gradlew :app:assembleQa :app:testQaUnitTest :app:lintQa
 
-The following enum operations are not dispatched and fail closed:
-- REVERSE_CLIP
-- BURN_SUBTITLES
-- NORMALIZE_LOUDNESS
-- ENCODE_IMAGE_SEQUENCE
+Python inventory tests do not replace Android compilation, JVM tests or lint.
 
-Production reverse and image-sequence call sites remain on the legacy adapter. FFmpegKit imports/execution, the AAR dependency, capability metadata, source-offer notices and build/provenance tooling remain. Do not remove the wrapper transport, source offers or legal materials until standalone build independence and license obligations are reviewed.
+## Acceptance state
 
-## Acceptance policy
+| Gate | State |
+|---|---|
+| Reproducible source/build/native inventory | Implemented; generate revision-specific report locally |
+| Production FFmpegKit boundary guard | Implemented, unit-tested and wired to check |
+| Native operation and JNI mismatch inventory | Implemented |
+| Production legacy-call inventory | Implemented |
+| Four-ABI configuration inventory | Implemented |
+| Python audit/guard tests | 7 passed in the implementation test run |
+| QA assemble, JVM tests and lint on Alpha | Pending; no active GitHub Actions workflows or local Android SDK/Gradle execution in this session |
+| Physical-device/native ABI runtime baseline | Tracked under Phases 2–3; not inferred from configuration |
 
-A phase is accepted only when implementation, caller migration, automated tests, Android instrumentation, supported ABI packaging/runtime, failure/cancellation/SAF behavior, and supply-chain/license evidence all pass. A successful build or a documentation checkbox alone is insufficient.
+Phase 0 implementation is in place, but Phase 0 must not be marked accepted until the Android Gradle baseline commands pass and output is archived. Historical CI evidence recorded 42 failing tests out of 2,009; obtain a fresh run rather than treating that baseline as green.
