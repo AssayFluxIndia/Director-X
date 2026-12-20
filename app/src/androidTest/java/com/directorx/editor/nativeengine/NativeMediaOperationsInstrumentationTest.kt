@@ -288,4 +288,41 @@ class NativeMediaOperationsInstrumentationTest {
         }
     }
 
+
+    @Test fun typedNativeEngineExtractsRawPcm16leWhenFixtureHasAudio() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val source = File(context.cacheDir, "native-pcm-source-${System.nanoTime()}.mp4")
+        val output = File(context.cacheDir, "native-pcm-output-${System.nanoTime()}.s16le")
+        instrumentation.context.assets.open("trim-boundary.mp4").use { input ->
+            source.outputStream().use(input::copyTo)
+        }
+        val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val probeId = NativeMediaBridge.nativeCreateJob()
+            val hasAudio = try {
+                org.json.JSONObject(NativeMediaBridge.probeFile(probeId, source.absolutePath)).optBoolean("hasAudio", false)
+            } finally {
+                NativeMediaBridge.nativeReleaseJob(probeId)
+            }
+            org.junit.Assume.assumeTrue("trim-boundary fixture has no audio stream", hasAudio)
+            val job = NativeMediaEngineImpl(context, engineScope).submit(
+                NativeMediaRequest(
+                    operation = NativeMediaOperation.EXTRACT_AUDIO_PCM_S16LE,
+                    sources = listOf(NativeMediaSource.FilePath(source.absolutePath)),
+                    destination = NativeMediaDestination.FilePath(output.absolutePath),
+                    options = NativeMediaOptions(sampleRateHz = 16_000, channelCount = 1),
+                )
+            )
+            val result = job.await()
+            assertTrue("raw PCM output missing or empty", output.isFile && output.length() > 0L)
+            assertEquals(0L, output.length() % 2L)
+            assertTrue(result.hasAudio)
+            assertFalse(result.hasVideo)
+        } finally {
+            engineScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+            source.delete()
+            output.delete()
+        }
+    }
+
 }
