@@ -6,7 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import android.media.MediaMetadataRetriever
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -17,16 +17,18 @@ class NativeMediaOperationsInstrumentationTest {
 
     @Test fun streamCopyTrimRejectsInvalidRangeBeforeNativeExecution() = runBlocking {
         val output = File(context.cacheDir, "invalid-trim.mp4")
-        assertThrows(IllegalArgumentException::class.java) {
-            runBlocking {
-                NativeMediaOperations(context).streamCopyTrim(
-                    NativeMediaSource.FilePath("/missing/input.mp4"),
-                    1000L,
-                    1000L,
-                    output,
-                )
-            }
+        var rejected = false
+        try {
+            NativeMediaOperations(context).streamCopyTrim(
+                NativeMediaSource.FilePath("/missing/input.mp4"),
+                1000L,
+                1000L,
+                output,
+            )
+        } catch (_: IllegalArgumentException) {
+            rejected = true
         }
+        assertTrue("invalid trim range must be rejected", rejected)
     }
 
     @Test fun failedNativeTrimDoesNotReplaceExistingOutput() = runBlocking {
