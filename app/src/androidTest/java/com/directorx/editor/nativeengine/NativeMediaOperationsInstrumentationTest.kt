@@ -2,7 +2,8 @@ package com.directorx.editor.nativeengine
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import android.content.Context
-import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import android.media.MediaMetadataRetriever
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -12,7 +13,7 @@ import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class NativeMediaOperationsInstrumentationTest {
-    private val context: Context get() = ApplicationProvider.getApplicationContext()
+    private val context: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test fun streamCopyTrimRejectsInvalidRangeBeforeNativeExecution() = runBlocking {
         val output = File(context.cacheDir, "invalid-trim.mp4")
@@ -44,4 +45,34 @@ class NativeMediaOperationsInstrumentationTest {
         assertEquals(before.toList(), output.readBytes().toList())
         output.delete()
     }
+    @Test fun nativeStreamCopyTrimProducesReadableMp4FromFixture() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val source = File(context.cacheDir, "native-trim-source-${System.nanoTime()}.mp4")
+        val output = File(context.cacheDir, "native-trim-output-${System.nanoTime()}.mp4")
+        instrumentation.context.assets.open("trim-boundary.mp4").use { input ->
+            source.outputStream().use(input::copyTo)
+        }
+        try {
+            NativeMediaOperations(context).streamCopyTrim(
+                NativeMediaSource.FilePath(source.absolutePath),
+                250L,
+                750L,
+                output,
+            )
+            assertTrue("native trim output missing or empty", output.isFile && output.length() > 0L)
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(output.absolutePath)
+                val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                assertTrue("native trim output has no readable duration", duration > 0L)
+                assertTrue("native trim output is unexpectedly long: $duration ms", duration <= 1500L)
+            } finally {
+                retriever.release()
+            }
+        } finally {
+            source.delete()
+            output.delete()
+        }
+    }
+
 }
