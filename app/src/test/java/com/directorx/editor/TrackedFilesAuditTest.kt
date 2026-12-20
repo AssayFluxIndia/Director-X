@@ -102,6 +102,11 @@ class TrackedFilesAuditTest {
             "docs/appearance-customization-phase-5.md",
             "docs/appearance-customization-stage-6.md",
             "docs/models.md",
+            "docs/architecture/DIRECTOR-X-MULTI-LANGUAGE-ARCHITECTURE.md",
+            "docs/architecture/IMPLEMENTATION-ROADMAP.md",
+            "docs/native-media/PHASE-1-ARCHITECTURE.md",
+            "docs/native-media/PHASE-2-NATIVE-BUILD.md",
+            "docs/native-media/PHASE-3-NATIVE-OPERATIONS.md",
             "docs/play-data-safety.md",
             "docs/privacy-policy.md",
         )
@@ -203,6 +208,8 @@ class TrackedFilesAuditTest {
         )
 
         private val APPROVED_AUTOMATION_FILES = setOf(
+            ".github/workflows/ci.yml",
+            ".github/workflows/ffmpeg-native-build-9.0.2.yml",
             ".github/workflows/android-jvm-unit-tests.yml",
             ".github/workflows/android-lint.yml",
             ".github/workflows/backend-functions.yml",
