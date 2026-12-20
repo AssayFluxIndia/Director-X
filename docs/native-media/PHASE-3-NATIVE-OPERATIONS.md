@@ -6,6 +6,7 @@
 - libavformat probing supports app-accessible file paths and SAF document descriptors.
 - A native libavformat stream-copy trim primitive accepts local paths, preserves stream codec parameters, seeks to the nearest prior keyframe, retains video keyframe preroll, adjusts timestamps, and writes a remuxed output with negative-timestamp normalization. It exposes a JNI entry point and validates the requested range.
 - `NativeMediaOperations.streamCopyTrim` stages SAF sources (including non-seekable providers), writes to a same-directory temporary output, checks the native result and output length, then atomically replaces the destination. Failed trims preserve an existing destination.
+- `FFmpegEngine.streamCopyTrim` now prefers the native operation when the standalone C runtime is present; until the other operations reach parity, its old FFmpegKit implementation remains a temporary fallback when the native runtime is absent.
 - SAF input uses ParcelFileDescriptor plus native dup() and custom AVIO read/seek/size callbacks. Kotlin retains ownership of its original descriptor.
 - Native job handles use shared ownership so release cannot invalidate an in-flight probe.
 - Cancellation reaches libavformat through AVIO read checks and AVFormatContext interrupt callbacks.

@@ -16,6 +16,8 @@ internal object NativeMediaBridge {
 
     fun diagnostics(): String = nativeBuildInfo()
 
+    fun isFfmpegLinked(): Boolean = diagnostics().contains("ffmpeg=c-api-linked")
+
     fun probeFile(jobId: Long, absolutePath: String): String {
         require(absolutePath.isNotBlank()) { "Media path must not be blank" }
         return nativeProbeFile(jobId, absolutePath)

@@ -8,6 +8,9 @@ import com.directorx.editor.engine.AppLog
 import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.FFmpegKitConfig
 import com.arthenica.ffmpegkit.ReturnCode
+import com.directorx.editor.nativeengine.NativeMediaBridge
+import com.directorx.editor.nativeengine.NativeMediaOperations
+import com.directorx.editor.nativeengine.NativeMediaSource
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.Dispatchers
@@ -702,17 +705,43 @@ class FFmpegEngine @Inject constructor(
         if (endMs <= startMs) return@withContext false
         val v = NativeProcessingPolicy.validateVideoUri(context, inputUri, "streamCopyTrim")
         if (v != null) return@withContext NativeProcessingPolicy.logAndReject(v)
-        executeArguments(
-            listOf(
-                "-y",
-                "-ss", msToSeconds(startMs),
-                "-to", msToSeconds(endMs),
-                "-i", ffmpegInput(inputUri),
-                "-c", "copy",
-                "-avoid_negative_ts", "make_zero",
-                outputPath
-            )
-        ) == 0
+        // During the staged migration, prefer the native C API whenever the
+        // standalone runtime is actually packaged. Keep the FFmpegKit path only
+        // as a temporary compatibility path until every operation has parity.
+        val nativeReady = runCatching { NativeMediaBridge.isFfmpegLinked() }.getOrDefault(false)
+        if (nativeReady) {
+            try {
+                val source = if (inputUri.scheme == "file") {
+                    NativeMediaSource.FilePath(inputUri.path ?: return@withContext false)
+                } else {
+                    NativeMediaSource.ContentUri(inputUri)
+                }
+                NativeMediaOperations(context).streamCopyTrim(
+                    input = source,
+                    startMs = startMs,
+                    endMs = endMs,
+                    output = File(outputPath),
+                )
+                true
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                AppLog.e(TAG, "Native stream-copy trim failed", error)
+                false
+            }
+        } else {
+            executeArguments(
+                listOf(
+                    "-y",
+                    "-ss", msToSeconds(startMs),
+                    "-to", msToSeconds(endMs),
+                    "-i", ffmpegInput(inputUri),
+                    "-c", "copy",
+                    "-avoid_negative_ts", "make_zero",
+                    outputPath
+                )
+            ) == 0
+        }
     }
 
     /**
