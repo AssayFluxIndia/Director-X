@@ -857,3 +857,34 @@ Java_com_directorx_editor_nativeengine_NativeMediaBridge_nativeConcatenate(
 #endif
 }
 
+
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_directorx_editor_nativeengine_NativeMediaBridge_nativeExtractAudioWav(
+    JNIEnv* env, jobject, jlong job_id, jstring java_input, jstring java_output,
+    jint sample_rate, jint channels) {
+    if (java_input == nullptr || java_output == nullptr) {
+        throwIllegalArgument(env, "Input and output paths must not be null");
+        return nullptr;
+    }
+    auto job = findJob(env, job_id);
+    if (!job) return nullptr;
+    const char* input_chars = env->GetStringUTFChars(java_input, nullptr);
+    if (input_chars == nullptr) return nullptr;
+    const std::string input_path(input_chars);
+    env->ReleaseStringUTFChars(java_input, input_chars);
+    const char* output_chars = env->GetStringUTFChars(java_output, nullptr);
+    if (output_chars == nullptr) return nullptr;
+    const std::string output_path(output_chars);
+    env->ReleaseStringUTFChars(java_output, output_chars);
+#if DIRECTORX_FFMPEG_AVAILABLE
+    const int status = extractAudioWav(input_path, output_path, sample_rate, channels, job);
+    const std::string result = status < 0 ? failureResult(status) : "{\"success\":true}";
+    return env->NewStringUTF(result.c_str());
+#else
+    (void)sample_rate;
+    (void)channels;
+    return env->NewStringUTF("{\"success\":false,\"errorCode\":-1}");
+#endif
+}
+
