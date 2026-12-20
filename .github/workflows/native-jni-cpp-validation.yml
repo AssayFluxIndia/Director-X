@@ -136,7 +136,7 @@ jobs:
               int(match.group(1), 16)
               for line in output.splitlines()
               if "LOAD" in line
-              for match in [re.search(r"(0x[0-9a-fA-F]+)\\s*$", line)]
+              for match in [re.search(r"(0x[0-9a-fA-F]+)\s*$", line)]
               if match
           ]
           if not alignments or min(alignments) < 16384:
