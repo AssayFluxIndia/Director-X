@@ -14,8 +14,14 @@ internal object NativeMediaBridge {
     external fun nativeProbeFd(jobId: Long, fileDescriptor: Int): String
     external fun nativeStreamCopyTrim(jobId: Long, inputPath: String, outputPath: String, startMs: Long, endMs: Long): String
     external fun nativeExtractSubtitleTrack(jobId: Long, inputPath: String, outputPath: String, streamIndex: Int): String
+    external fun nativeConcatenate(jobId: Long, inputPaths: Array<String>, outputPath: String): String
 
     fun diagnostics(): String = nativeBuildInfo()
+
+    fun concatenate(jobId: Long, inputPaths: Array<String>, outputPath: String): String {
+        require(inputPaths.size >= 2 && inputPaths.all { it.isNotBlank() } && outputPath.isNotBlank())
+        return nativeConcatenate(jobId, inputPaths, outputPath)
+    }
 
     fun extractSubtitleTrack(jobId: Long, inputPath: String, outputPath: String, streamIndex: Int = -1): String {
         require(inputPath.isNotBlank() && outputPath.isNotBlank())
