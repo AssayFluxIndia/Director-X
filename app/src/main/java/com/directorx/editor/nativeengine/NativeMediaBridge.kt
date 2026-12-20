@@ -17,8 +17,16 @@ internal object NativeMediaBridge {
     external fun nativeConcatenate(jobId: Long, inputPaths: Array<String>, outputPath: String): String
     external fun nativeExtractAudioWav(jobId: Long, inputPath: String, outputPath: String, sampleRate: Int, channels: Int): String
     external fun nativeExtractAudioPcm16le(jobId: Long, inputPath: String, outputPath: String, sampleRate: Int, channels: Int): String
+    external fun nativeTranscodeVideo(jobId: Long, inputPath: String, outputPath: String, targetHeight: Int, targetFps: Int): String
 
     fun diagnostics(): String = nativeBuildInfo()
+
+    fun transcodeVideo(jobId: Long, inputPath: String, outputPath: String, targetHeight: Int, targetFps: Int): String {
+        require(inputPath.isNotBlank() && outputPath.isNotBlank())
+        require(targetHeight == 0 || targetHeight in 144..2160)
+        require(targetFps in 1..120)
+        return nativeTranscodeVideo(jobId, inputPath, outputPath, targetHeight, targetFps)
+    }
 
     fun extractAudioPcm16le(jobId: Long, inputPath: String, outputPath: String, sampleRate: Int, channels: Int): String {
         require(inputPath.isNotBlank() && outputPath.isNotBlank())
