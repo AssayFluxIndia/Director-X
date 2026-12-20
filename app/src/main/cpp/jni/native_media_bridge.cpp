@@ -1421,13 +1421,13 @@ Java_com_directorx_editor_nativeengine_NativeMediaBridge_nativeEncodePcm16leToM4
     env->ReleaseStringUTFChars(java_output, output_chars);
 #if DIRECTORX_FFMPEG_AVAILABLE
     const int status = encodePcm16leToM4a(input_path, output_path, sample_rate, channels, bitrate, job);
-    const std::string result = status < 0 ? failureResult(status) : "{\\"success\\":true}";
+    const std::string result = status < 0 ? failureResult(status) : "{\"success\":true}";
     return env->NewStringUTF(result.c_str());
 #else
     (void)sample_rate;
     (void)channels;
     (void)bitrate;
-    return env->NewStringUTF("{\\"success\\":false,\\"errorCode\\":-1}");
+    return env->NewStringUTF("{\"success\":false,\"errorCode\":-1}");
 #endif
 }
 
