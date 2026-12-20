@@ -39,6 +39,33 @@ class NativeMediaEngineImpl(
                     }
                     task
                 }
+                NativeMediaOperation.EXTRACT_SUBTITLES -> {
+                    requireSources(request, 1)
+                    val destination = request.destination as? NativeMediaDestination.FilePath
+                        ?: throw invalidRequest("Subtitle extraction requires a file-path destination.")
+                    val output = File(destination.absolutePath)
+                    if (output.exists() && !request.options.overwrite) {
+                        throw invalidRequest("Destination already exists; set overwrite=true to replace it.")
+                    }
+                    val source = request.sources.single()
+                    val task: suspend () -> NativeMediaResult = {
+                        NativeMediaOperations(appContext).extractSubtitleTrack(
+                            input = source,
+                            output = output,
+                            streamIndex = -1,
+                            overwrite = request.options.overwrite,
+                        )
+                        NativeMediaResult(
+                            output = destination,
+                            durationMs = null,
+                            videoWidth = null,
+                            videoHeight = null,
+                            hasVideo = false,
+                            hasAudio = false,
+                        )
+                    }
+                    task
+                }
                 NativeMediaOperation.STREAM_COPY_TRIM -> {
                     requireSources(request, 1)
                     val startMs = request.options.trimStartMs
