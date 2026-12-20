@@ -15,13 +15,13 @@
 - Native audio extraction decodes and resamples the first audio stream to PCM S16LE, with either a WAV container or raw `.s16le` output, explicit sample-rate/channel validation, cancellation, and atomic output publication.
 - Native proxy/frame-rate transcode decodes video, scales to an optional target height, converts to a constant target frame rate by dropping/duplicating frames, and encodes an MPEG-4 Part 2 intermediate while stream-copying compatible audio tracks. It is an initial native implementation, not yet parity-accepted for all source codecs or audio layouts.
 - Typed job events now report operation start and terminal completion. Fine-grained in-flight progress is not yet available from the native operations.
-- A separate Android API 35 emulator workflow, `.github/workflows/native-media-phase3-device-validation.yml`, installs the preserved x86_64 FFmpeg runtime and runs the native bridge/trim instrumentation tests. It is a focused runtime gate, not a claim that all Phase 3 operations are complete.
+- A separate Android API 35 emulator workflow, `.github/workflows/native-media-phase3-device-validation.yml`, installs the preserved x86_64 FFmpeg runtime and runs focused native bridge/operation instrumentation tests, the QA unit suite, and the full QA connected instrumentation suite. The focused native test run passed in run [50576060182](https://github.com/AssayFluxIndia/Director-X/actions/runs/50576060182); the expanded full-suite steps are enabled for subsequent runs.
 
 ## Not yet complete
 
-The typed `NativeMediaEngine.submit` implementation currently supports **PROBE, STREAM_COPY_TRIM, EXTRACT_SUBTITLES, CONCATENATE, EXTRACT_AUDIO_WAV, EXTRACT_AUDIO_PCM_S16LE, CREATE_EDITING_PROXY, and NORMALIZE_FRAME_RATE**. These newly added operations still require passing Android runtime tests and parity checks before they can be considered production-ready. Other operation enum values remain explicitly unsupported. Start/completion progress events are emitted, but fine-grained progress is not yet implemented. The subtitle extractor and latest trim fixes still require a passing Android runtime validation run.
+The typed `NativeMediaEngine.submit` implementation currently supports **PROBE, STREAM_COPY_TRIM, EXTRACT_SUBTITLES, CONCATENATE, EXTRACT_AUDIO_WAV, EXTRACT_AUDIO_PCM_S16LE, CREATE_EDITING_PROXY, and NORMALIZE_FRAME_RATE**. These newly added operations still require passing Android runtime tests and parity checks before they can be considered production-ready. Other operation enum values remain explicitly unsupported. Start/completion progress events are emitted, but fine-grained progress is not yet implemented. The focused native bridge/operation instrumentation gate passed on an Android API 35 emulator in workflow run [50576060182](https://github.com/AssayFluxIndia/Director-X/actions/runs/50576060182). This validates the focused test classes only; it does not establish full operation parity.
 
-The following operations are not yet implemented in the native engine:
+The following operations remain unsupported in the native engine and must not be routed to FFmpegKit implicitly:
 
 - Reverse video/audio
 - PCM16LE-to-M4A encoding
@@ -29,12 +29,12 @@ The following operations are not yet implemented in the native engine:
 - Loudness normalization
 - Image-sequence encoding with audio
 
-Progress events currently report start and terminal completion only; in-flight native progress is not yet implemented. Native SAF staging exists for trim, subtitle extraction, audio extraction, concatenation, and video transcode; probing supports seekable descriptor-backed sources only. Existing editing consumers still call the FFmpegKit-backed `FFmpegEngine`, and FFmpegKit remains packaged.
+Progress events currently report start and terminal completion only; in-flight native progress is not yet implemented. Native SAF staging exists for trim, subtitle extraction, audio extraction, concatenation, and video transcode; probing supports seekable descriptor-backed sources only. SAF output destinations are not yet supported by the typed operation dispatcher. Existing editing consumers still call the FFmpegKit-backed `FFmpegEngine`, and FFmpegKit remains packaged.
 
 ## Latest validation snapshot
 
 - Four-ABI JNI compile/link and 16 KB ELF LOAD alignment passed for armeabi-v7a (NEON runtime), arm64-v8a, x86, and x86_64 using the preserved FFmpeg runtime artifacts. Validation run: [50576067335](https://github.com/AssayFluxIndia/Director-X/actions/runs/50576067335).
-- Android API 35 instrumentation validation is still running; it has not yet produced a passing result. Run: [50576060182](https://github.com/AssayFluxIndia/Director-X/actions/runs/50576060182).
+- Android API 35 focused native instrumentation validation passed: [50576060182](https://github.com/AssayFluxIndia/Director-X/actions/runs/50576060182). The expanded full QA unit + connected instrumentation suite has been added to the workflow and will be evaluated on the next run.
 - The operation implementations added in this phase are not production-accepted until the Android runtime tests and parity checks pass.
 
 ## Phase 3 acceptance gates
